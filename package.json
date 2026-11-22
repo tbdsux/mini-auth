@@ -1,6 +1,6 @@
 {
   "name": "mini-oauth",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Opinionated, zero-dependency OAuth2 client for Node 24+",
   "license": "MIT",
   "files": [
