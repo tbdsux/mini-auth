@@ -1,0 +1,25 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs pnpm from packageManager and Node from .nvmrc, then runs pnpm install.
+      - uses: https://github.com/pnpm/setup@v3
+        with:
+          require-lockfile: true
+      - run: pnpm check
+      - run: pnpm build
+      # npm stage needs npm 11.15.0+, newer than the npm bundled with some Node 24 releases.
+      - run: npm install -g npm@11
+      # Written to the runner's home, not the repo: npm fails on an unset ${NPM_TOKEN} in a project .npmrc.
+      - run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Stage-only token: this uploads the version, a maintainer approves it with 2FA.
+      - run: npm stage publish --access public
