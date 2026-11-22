@@ -13,13 +13,10 @@ jobs:
       - uses: https://github.com/pnpm/setup@v3
         with:
           require-lockfile: true
-      - run: pnpm check
-      - run: pnpm build
-      # npm stage needs npm 11.15.0+, newer than the npm bundled with some Node 24 releases.
-      - run: npm install -g npm@11
-      # Written to the runner's home, not the repo: npm fails on an unset ${NPM_TOKEN} in a project .npmrc.
+      # Written to the runner's home, not the repo: an unset ${NPM_TOKEN} in a project .npmrc breaks local commands.
       - run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       # Stage-only token: this uploads the version, a maintainer approves it with 2FA.
-      - run: npm stage publish --access public
+      # prepublishOnly runs pnpm check and pnpm build first. --no-git-checks: a tag checkout is a detached HEAD, not main.
+      - run: pnpm stage publish --access public --no-git-checks
