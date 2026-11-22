@@ -148,3 +148,7 @@ pnpm test       # node --test, no test framework
 pnpm test:edge  # builds, then signs in inside workerd via Miniflare
 pnpm build      # tsdown -> dist/
 ```
+
+## License
+
+[MIT](LICENSE)
