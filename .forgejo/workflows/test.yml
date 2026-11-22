@@ -1,0 +1,17 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs pnpm from packageManager and Node from .nvmrc, then runs pnpm install.
+      - uses: https://github.com/pnpm/setup@v3
+        with:
+          require-lockfile: true
+      - run: pnpm check
