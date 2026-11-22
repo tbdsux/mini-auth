@@ -1,0 +1,479 @@
+import { isObject, OAuth2Error, str } from "./errors.ts";
+import { checkIdToken, type IdTokenClaims, type Jwk } from "./oidc.ts";
+
+export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export interface OAuth2Tokens {
+  accessToken: string;
+  tokenType: string;
+  refreshToken?: string;
+  /** When the access token expires, if the server sent `expires_in`. */
+  expiresAt?: Date;
+  scopes?: string[];
+  idToken?: string;
+  /** Claims of `idToken`, set only after its signature and claims are verified. */
+  idTokenClaims?: IdTokenClaims;
+  /** The full token response, for provider-specific fields. */
+  raw: Record<string, unknown>;
+}
+
+/** RFC 8414 / OpenID Connect discovery document. */
+export interface ServerMetadata {
+  issuer: string;
+  authorization_endpoint?: string;
+  token_endpoint?: string;
+  revocation_endpoint?: string;
+  userinfo_endpoint?: string;
+  jwks_uri?: string;
+  [key: string]: unknown;
+}
+
+export type ClientAuthMethod = "client_secret_basic" | "client_secret_post" | "none";
+
+export interface OAuth2ClientOptions {
+  clientId: string;
+  /** A fixed secret, or a function for secrets minted per request (e.g. Apple's signed JWT). */
+  clientSecret?: string | (() => string | Promise<string>);
+  /** Issuer URL. Any endpoint not set below is discovered from its metadata. */
+  issuer?: string;
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  revocationEndpoint?: string;
+  /** Signing keys for id_tokens. */
+  jwksUri?: string;
+  /** Accepted id_token `iss` values, or a check for issuers that vary per tenant. Defaults to `[issuer]`. */
+  idTokenIssuers?: string[] | ((iss: string, claims: Record<string, unknown>) => boolean);
+  /** Joins scopes in requests. Defaults to a space; some providers (Slack, Linear) use commas. */
+  scopeSeparator?: string;
+  /** Defaults to `client_secret_basic` with a secret, `none` without. */
+  authMethod?: ClientAuthMethod;
+  fetch?: FetchLike;
+}
+
+export interface AuthorizeOptions {
+  redirectUri: string;
+  scopes?: string[];
+  /** Extra query params such as `prompt` or `login_hint`. They cannot override state, PKCE or client params. */
+  params?: Record<string, string>;
+  /** Send a nonce. Defaults to true when `scopes` include `openid`. */
+  nonce?: boolean;
+}
+
+export interface AuthorizeResult {
+  url: URL;
+  /** Store these (e.g. in a session cookie) and pass them to `callback`. */
+  state: string;
+  codeVerifier: string;
+  /** Set when a nonce is sent (by default, when `openid` is requested). */
+  nonce?: string;
+}
+
+export interface CallbackChecks {
+  redirectUri: string;
+  state: string;
+  codeVerifier: string;
+  nonce?: string;
+}
+
+const RESERVED_PARAMS = new Set([
+  "nonce",
+  "response_type",
+  "client_id",
+  "redirect_uri",
+  "state",
+  "scope",
+  "code_challenge",
+  "code_challenge_method",
+]);
+
+const JWKS_COOLDOWN_MS = 60_000;
+
+export class OAuth2Client {
+  /** The options without `clientSecret`, which is kept private so logging the client can't leak it. */
+  readonly options: Omit<OAuth2ClientOptions, "clientSecret">;
+  #clientSecret: OAuth2ClientOptions["clientSecret"];
+  #metadata: Promise<ServerMetadata> | undefined;
+  #jwks: Promise<Jwk[]> | undefined;
+  #jwksFetchedAt = 0;
+
+  constructor({ clientSecret, ...options }: OAuth2ClientOptions) {
+    this.options = options;
+    this.#clientSecret = clientSecret;
+  }
+
+  /** Fetches and caches the issuer's metadata (RFC 8414, then OpenID Connect discovery). */
+  discover(): Promise<ServerMetadata> {
+    const { issuer } = this.options;
+
+    if (!issuer) return Promise.reject(new Error("Set `issuer` or every endpoint you use"));
+
+    this.#metadata ??= fetchMetadata(issuer, this.#fetch).catch((error: unknown) => {
+      this.#metadata = undefined;
+      throw error;
+    });
+
+    return this.#metadata;
+  }
+
+  /** Builds the authorization URL with a fresh state, PKCE (S256) verifier, and nonce for `openid`. */
+  async authorize({
+    redirectUri,
+    scopes,
+    params,
+    nonce: sendNonce = scopes?.includes("openid") ?? false,
+  }: AuthorizeOptions): Promise<AuthorizeResult> {
+    const state = randomString();
+    const codeVerifier = randomString();
+    const nonce = sendNonce ? randomString() : undefined;
+    const query = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params ?? {})) {
+      if (!RESERVED_PARAMS.has(key)) query.set(key, value);
+    }
+
+    query.set("response_type", "code");
+    query.set("client_id", this.options.clientId);
+    query.set("redirect_uri", redirectUri);
+    query.set("state", state);
+
+    if (scopes?.length) query.set("scope", this.#scope(scopes)!);
+
+    query.set("code_challenge", await codeChallenge(codeVerifier));
+    query.set("code_challenge_method", "S256");
+
+    if (nonce) query.set("nonce", nonce);
+
+    const url = withQuery(await this.#endpoint("authorization_endpoint"), query);
+
+    return { url, state, codeVerifier, nonce };
+  }
+
+  /**
+   * Validates the redirect back from the authorization server and exchanges the code for tokens.
+   * Pass the callback URL, or the form body for `response_mode=form_post`.
+   * Any id_token is verified; one is required when `checks.nonce` is set.
+   */
+  async callback(callback: string | URL | URLSearchParams, checks: CallbackChecks): Promise<OAuth2Tokens> {
+    const query = callback instanceof URLSearchParams ? callback : new URL(callback).searchParams;
+
+    // An empty stored value (a missing session cookie) must not match a callback without state, or skip PKCE.
+    if (!checks.state || !checks.codeVerifier) {
+      throw new OAuth2Error("invalid_state", "No stored state or codeVerifier for this callback");
+    }
+
+    if (query.get("state") !== checks.state) {
+      throw new OAuth2Error("invalid_state", "State does not match the authorization request");
+    }
+
+    if (query.has("error")) throw OAuth2Error.from(Object.fromEntries(query));
+
+    // RFC 9207: reject responses issued by a different server (mix-up attack).
+    const iss = query.get("iss");
+
+    if (iss !== null && this.options.issuer && iss !== this.options.issuer) {
+      throw new OAuth2Error("invalid_issuer", `Expected issuer ${this.options.issuer}, got ${iss}`);
+    }
+
+    // RFC 9207 §2.4: a server that advertises `iss` must send it. Checked when discovery runs anyway.
+    if (
+      iss === null &&
+      this.options.issuer &&
+      !this.options.tokenEndpoint &&
+      (await this.discover()).authorization_response_iss_parameter_supported === true
+    ) {
+      throw new OAuth2Error("invalid_issuer", "Callback has no iss, which this server always sends");
+    }
+
+    const code = query.get("code");
+
+    if (!code) throw new OAuth2Error("invalid_request", "Callback has no code");
+
+    const tokens = await this.#grant({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: checks.redirectUri,
+      code_verifier: checks.codeVerifier,
+    });
+
+    if (tokens.idToken) {
+      tokens.idTokenClaims = await this.verifyIdToken(tokens.idToken, { nonce: checks.nonce });
+    } else if (checks.nonce) {
+      throw new OAuth2Error("invalid_id_token", "openid was requested but no id_token was returned");
+    }
+
+    return tokens;
+  }
+
+  /** Verifies an OpenID Connect id_token: signature against the issuer's JWKS, iss, aud, azp, exp, iat, nbf and nonce. */
+  verifyIdToken(idToken: string, options: { nonce?: string } = {}): Promise<IdTokenClaims> {
+    const { issuer, clientId, idTokenIssuers = issuer ? [issuer] : [] } = this.options;
+
+    if (!idTokenIssuers.length) return Promise.reject(new Error("Set `issuer` to verify id_tokens"));
+
+    return checkIdToken(idToken, {
+      isIssuer: Array.isArray(idTokenIssuers) ? (iss) => idTokenIssuers.includes(iss) : idTokenIssuers,
+      clientId,
+      nonce: options.nonce,
+      getKeys: (refresh) => this.#keys(refresh),
+    });
+  }
+
+  /** Client credentials grant (RFC 6749 §4.4), for machine-to-machine access. */
+  clientCredentials(options: { scopes?: string[] } = {}): Promise<OAuth2Tokens> {
+    return this.#grant({ grant_type: "client_credentials", scope: this.#scope(options.scopes) });
+  }
+
+  /**
+   * Refreshes tokens. Keeps the old refresh token and id_token when the server sends no new ones.
+   * A new id_token is verified and must be for the same user (OpenID Connect Core §12.2).
+   */
+  async refresh(tokens: OAuth2Tokens | string, options: { scopes?: string[] } = {}): Promise<OAuth2Tokens> {
+    const old: Partial<OAuth2Tokens> = typeof tokens === "string" ? { refreshToken: tokens } : tokens;
+
+    if (!old.refreshToken) throw new Error("No refresh token");
+
+    const next = await this.#grant({
+      grant_type: "refresh_token",
+      refresh_token: old.refreshToken,
+      scope: this.#scope(options.scopes),
+    });
+
+    next.refreshToken ??= old.refreshToken;
+
+    if (next.idToken) {
+      next.idTokenClaims = await this.verifyIdToken(next.idToken);
+
+      if (old.idTokenClaims && next.idTokenClaims.sub !== old.idTokenClaims.sub) {
+        throw new OAuth2Error("invalid_id_token", "Refreshed id_token is for a different user");
+      }
+    } else {
+      next.idToken = old.idToken;
+      next.idTokenClaims = old.idTokenClaims;
+    }
+
+    return next;
+  }
+
+  /** Revokes a token (RFC 7009). */
+  async revoke(token: string, tokenTypeHint?: "access_token" | "refresh_token"): Promise<void> {
+    const body = new URLSearchParams({ token });
+
+    if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
+
+    await this.#post(await this.#endpoint("revocation_endpoint"), body);
+  }
+
+  /** Fetches for provider APIs: uses the configured `fetch`, requires https and refuses redirects. */
+  protected fetch(url: string, init: RequestInit = {}): Promise<Response> {
+    return fetchNoRedirect(this.#fetch, url, init);
+  }
+
+  get #fetch(): FetchLike {
+    return this.options.fetch ?? ((input, init) => fetch(input, init));
+  }
+
+  #scope(scopes: string[] | undefined): string | undefined {
+    return scopes?.join(this.options.scopeSeparator ?? " ");
+  }
+
+  #keys(refresh: boolean): Promise<Jwk[]> {
+    // An unknown kid refetches at most once a minute, so forged tokens can't flood the JWKS endpoint.
+    if (!this.#jwks || (refresh && Date.now() - this.#jwksFetchedAt > JWKS_COOLDOWN_MS)) {
+      this.#jwksFetchedAt = Date.now();
+      this.#jwks = this.#fetchKeys().catch((error: unknown) => {
+        this.#jwks = undefined;
+        throw error;
+      });
+    }
+
+    return this.#jwks;
+  }
+
+  async #fetchKeys(): Promise<Jwk[]> {
+    const url = await this.#endpoint("jwks_uri");
+    const res = await fetchNoRedirect(this.#fetch, url, { headers: { accept: "application/json" } });
+    const data = await readJson(res);
+
+    if (!res.ok || !isObject(data) || !Array.isArray(data.keys)) throw new Error(`No JWKS at ${url}`);
+
+    return data.keys;
+  }
+
+  async #endpoint(
+    name: "authorization_endpoint" | "token_endpoint" | "revocation_endpoint" | "jwks_uri",
+  ): Promise<string> {
+    const configured = {
+      authorization_endpoint: this.options.authorizationEndpoint,
+      token_endpoint: this.options.tokenEndpoint,
+      revocation_endpoint: this.options.revocationEndpoint,
+      jwks_uri: this.options.jwksUri,
+    }[name];
+
+    if (configured) return configured;
+
+    const url = (await this.discover())[name];
+
+    if (typeof url !== "string") throw new Error(`Server metadata has no ${name}`);
+
+    return url;
+  }
+
+  async #grant(params: Record<string, string | undefined>): Promise<OAuth2Tokens> {
+    const body = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params)) if (value) body.set(key, value);
+
+    return parseTokens(await this.#post(await this.#endpoint("token_endpoint"), body));
+  }
+
+  async #post(url: string, body: URLSearchParams): Promise<Record<string, unknown>> {
+    const { clientId } = this.options;
+    const clientSecret = typeof this.#clientSecret === "function" ? await this.#clientSecret() : this.#clientSecret;
+    const method = this.options.authMethod ?? (clientSecret ? "client_secret_basic" : "none");
+    const headers: Record<string, string> = {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+    };
+
+    if (method !== "none" && !clientSecret) throw new Error(`${method} requires clientSecret`);
+
+    if (method === "client_secret_basic") {
+      headers.authorization = `Basic ${btoa(`${formEncode(clientId)}:${formEncode(clientSecret!)}`)}`;
+    } else {
+      body.set("client_id", clientId);
+
+      if (method === "client_secret_post") body.set("client_secret", clientSecret!);
+    }
+
+    const res = await fetchNoRedirect(this.#fetch, url, { method: "POST", headers, body });
+    const data = await readJson(res);
+
+    if (!res.ok) throw OAuth2Error.from(data, res.status);
+
+    if (!isObject(data)) throw new OAuth2Error("invalid_response", `Expected a JSON object from ${url}`, res.status);
+
+    return data;
+  }
+}
+
+/**
+ * Fetches over https only (plain http is for local emulators) and without following redirects:
+ * either could send credentials or trust to another host.
+ * Uses `manual` and rejects 3xx, since edge runtimes (Cloudflare Workers) don't support `redirect: "error"`.
+ */
+async function fetchNoRedirect(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
+  const { protocol, hostname } = new URL(url);
+
+  if (protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+    throw new Error(`${url} must use https`);
+  }
+
+  const res = await fetchFn(url, { ...init, redirect: "manual" });
+
+  // Browsers and Deno hide a manual redirect as an opaque response with status 0.
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    throw new OAuth2Error("invalid_response", `${url} redirected; OAuth endpoints must not redirect`, res.status);
+  }
+
+  return res;
+}
+
+async function fetchMetadata(issuer: string, fetchFn: FetchLike): Promise<ServerMetadata> {
+  const { origin, pathname } = new URL(issuer);
+  const path = pathname.replace(/\/$/, "");
+  const candidates = [
+    `${origin}/.well-known/oauth-authorization-server${path}`, // RFC 8414 inserts before the path
+    `${origin}${path}/.well-known/openid-configuration`, // OIDC appends after it
+  ];
+
+  for (const url of candidates) {
+    const res = await fetchNoRedirect(fetchFn, url, { headers: { accept: "application/json" } });
+
+    if (!res.ok) continue;
+
+    const metadata = await readJson(res);
+
+    if (!isObject(metadata)) continue;
+
+    // RFC 8414 §3.3: the document must name the issuer we asked about.
+    if (metadata.issuer !== issuer) {
+      throw new Error(`Metadata at ${url} is for issuer ${String(metadata.issuer)}, not ${issuer}`);
+    }
+
+    return metadata as ServerMetadata;
+  }
+
+  throw new Error(`No authorization server metadata found for ${issuer}`);
+}
+
+function parseTokens(data: Record<string, unknown>): OAuth2Tokens {
+  // Some providers (GitHub) send token errors with HTTP 200.
+  if (str(data.error)) throw OAuth2Error.from(data);
+
+  const accessToken = str(data.access_token);
+
+  if (!accessToken) throw new OAuth2Error("invalid_response", "Token response has no access_token");
+
+  const expiresIn = Number(data.expires_in);
+  const scope = data.scope;
+
+  return {
+    accessToken,
+    tokenType: str(data.token_type) ?? "Bearer",
+    refreshToken: str(data.refresh_token),
+    expiresAt: expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000) : undefined,
+    // Spec says space-delimited string; some providers send an array, GitHub and Slack use commas.
+    scopes: Array.isArray(scope)
+      ? scope.filter((s) => typeof s === "string")
+      : str(scope)
+          ?.split(/[\s,]+/)
+          .filter(Boolean),
+    idToken: str(data.id_token),
+    raw: data,
+  };
+}
+
+/** Appends params to an endpoint, keeping its existing query text as-is (some providers sign it). */
+function withQuery(endpoint: string, params: URLSearchParams): URL {
+  const url = new URL(endpoint);
+  const kept = url.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => pair && !params.has(new URLSearchParams(`&${pair}`).keys().next().value ?? ""));
+
+  url.search = `?${[...kept, params.toString()].join("&")}`;
+
+  return url;
+}
+
+async function readJson(res: Response): Promise<unknown> {
+  const text = await res.text();
+
+  if (!text) return {};
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function randomString(): string {
+  return base64Url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function codeChallenge(verifier: string): Promise<string> {
+  return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+}
+
+function base64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/** RFC 6749 §2.3.1: client id and secret are form-encoded before Basic auth. */
+function formEncode(value: string): string {
+  return new URLSearchParams({ v: value }).toString().slice(2);
+}

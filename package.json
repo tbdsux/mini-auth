@@ -1,0 +1,42 @@
+{
+  "name": "mini-oauth",
+  "version": "0.0.0",
+  "description": "Opinionated, zero-dependency OAuth2 client for Node 24+",
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./providers/*": "./dist/providers/*.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "node --test 'src/**/*.test.ts'",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:edge",
+    "prepublishOnly": "pnpm check && pnpm build",
+    "test:edge": "tsdown && node --test test/edge.test.ts"
+  },
+  "devDependencies": {
+    "@stylistic/eslint-plugin": "^6.0.1",
+    "@types/node": "^24.19.2",
+    "emulate": "^0.14.0",
+    "miniflare": "^4.20260730.0",
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.94.0",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

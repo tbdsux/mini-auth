@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, test } from "node:test";
+import { createAuthFetch, OAuth2Client, OAuth2Error } from "./index.ts";
+
+let issuer = "";
+let last: { path: string; headers: IncomingMessage["headers"]; body: URLSearchParams } | undefined;
+let ccCount = 0;
+
+const server = createServer(async (req, res) => {
+  let raw = "";
+
+  for await (const chunk of req) raw += chunk;
+
+  const body = new URLSearchParams(raw);
+  const path = req.url ?? "";
+
+  if (req.method === "POST") last = { path, headers: req.headers, body };
+
+  const json = (status: number, data: unknown) => {
+    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
+  };
+
+  if (path === "/.well-known/oauth-authorization-server") {
+    return json(200, {
+      issuer,
+      authorization_endpoint: `${issuer}/authorize?tenant=a%20b`,
+      token_endpoint: `${issuer}/token`,
+      revocation_endpoint: `${issuer}/revoke`,
+    });
+  }
+
+  // Wrong issuer, served at the OIDC location for issuer `${issuer}/evil`.
+  if (path === "/evil/.well-known/openid-configuration") return json(200, { issuer });
+
+  if (path === "/revoke") return res.writeHead(200).end();
+
+  if (path === "/api") {
+    return req.headers.authorization === "Bearer stale"
+      ? res.writeHead(401).end()
+      : json(200, { auth: req.headers.authorization });
+  }
+
+  if (path === "/token") {
+    switch (body.get("grant_type")) {
+      case "authorization_code":
+        return json(200, {
+          access_token: "at1",
+          token_type: "Bearer",
+          expires_in: 3600,
+          refresh_token: "rt1",
+          scope: "read write",
+        });
+      case "refresh_token":
+        if (body.get("refresh_token") === "bad")
+          return json(400, { error: "invalid_grant", error_description: "expired" });
+
+        return json(200, { access_token: "refreshed", token_type: "bearer", expires_in: "3600" });
+      case "client_credentials":
+        return json(200, { access_token: `cc${++ccCount}`, expires_in: 3600 });
+    }
+  }
+
+  json(404, { error: "not_found" });
+});
+
+before(async () => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => server.close());
+
+const redirectUri = "https://app.test/callback";
+
+test("authorization code flow with discovery, PKCE and Basic auth", async () => {
+  const client = new OAuth2Client({ issuer, clientId: "my client", clientSecret: "s&cret" });
+  const { url, state, codeVerifier } = await client.authorize({
+    redirectUri,
+    scopes: ["read", "write"],
+    params: { prompt: "consent", state: "attacker" },
+  });
+
+  assert.equal(url.pathname, "/authorize");
+  assert.ok(url.search.startsWith("?tenant=a%20b&"), "existing query kept verbatim");
+  const q = url.searchParams;
+
+  assert.equal(q.get("response_type"), "code");
+  assert.equal(q.get("client_id"), "my client");
+  assert.equal(q.get("state"), state);
+  assert.equal(q.get("scope"), "read write");
+  assert.equal(q.get("prompt"), "consent");
+  assert.equal(q.get("code_challenge_method"), "S256");
+  assert.equal(q.get("code_challenge"), createHash("sha256").update(codeVerifier).digest("base64url"));
+
+  const tokens = await client.callback(`${redirectUri}?code=abc&state=${state}&iss=${issuer}`, {
+    redirectUri,
+    state,
+    codeVerifier,
+  });
+
+  assert.equal(tokens.accessToken, "at1");
+  assert.equal(tokens.refreshToken, "rt1");
+  assert.deepEqual(tokens.scopes, ["read", "write"]);
+  assert.ok(tokens.expiresAt && tokens.expiresAt.getTime() > Date.now());
+
+  assert.equal(last?.headers.authorization, `Basic ${btoa("my+client:s%26cret")}`);
+  assert.equal(last?.body.get("code_verifier"), codeVerifier);
+  assert.equal(last?.body.get("redirect_uri"), redirectUri);
+  assert.equal(last?.body.has("client_secret"), false);
+});
+
+test("callback rejects bad state, provider errors and mixed-up issuers", async () => {
+  const client = new OAuth2Client({ issuer, clientId: "c" });
+  const checks = { redirectUri, state: "s1", codeVerifier: "v" };
+
+  await assert.rejects(client.callback(`${redirectUri}?code=x&state=s2`, checks), { code: "invalid_state" });
+  // A missing session must not match a callback with an empty or absent state.
+  await assert.rejects(client.callback(`${redirectUri}?code=x&state=`, { ...checks, state: "" }), {
+    code: "invalid_state",
+  });
+  await assert.rejects(client.callback(`${redirectUri}?code=x`, { ...checks, state: null as unknown as string }), {
+    code: "invalid_state",
+  });
+  await assert.rejects(client.callback(`${redirectUri}?code=x&state=s1`, { ...checks, codeVerifier: "" }), {
+    code: "invalid_state",
+  });
+  await assert.rejects(client.callback(`${redirectUri}?error=access_denied&error_description=no&state=s1`, checks), {
+    code: "access_denied",
+    description: "no",
+  });
+  await assert.rejects(client.callback(`${redirectUri}?code=x&state=s1&iss=https://evil.test`, checks), {
+    code: "invalid_issuer",
+  });
+});
+
+test("discovery rejects metadata for another issuer", async () => {
+  const client = new OAuth2Client({ issuer: `${issuer}/evil`, clientId: "c" });
+
+  await assert.rejects(client.authorize({ redirectUri }), /is for issuer/);
+});
+
+test("refresh keeps the old refresh token and surfaces OAuth errors", async () => {
+  const client = new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/token` });
+  const tokens = await client.refresh("rt1");
+
+  assert.equal(tokens.accessToken, "refreshed");
+  assert.equal(tokens.refreshToken, "rt1");
+  assert.equal(last?.body.get("client_id"), "c");
+
+  const error = await client.refresh("bad").catch((e: unknown) => e);
+
+  assert.ok(error instanceof OAuth2Error);
+  assert.equal(error.code, "invalid_grant");
+  assert.equal(error.status, 400);
+});
+
+test("revoke with client_secret_post", async () => {
+  const client = new OAuth2Client({ issuer, clientId: "c", clientSecret: "s", authMethod: "client_secret_post" });
+
+  await client.revoke("rt1", "refresh_token");
+  assert.equal(last?.path, "/revoke");
+  assert.deepEqual(Object.fromEntries(last!.body), {
+    token: "rt1",
+    token_type_hint: "refresh_token",
+    client_id: "c",
+    client_secret: "s",
+  });
+});
+
+test("createAuthFetch renews expired tokens and retries once on 401", async () => {
+  const client = new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/token` });
+  const stored: string[] = [];
+
+  // Expired token with a refresh token: refreshed before the request.
+  const refreshing = createAuthFetch({
+    client,
+    origins: [issuer],
+    getNewToken: () => client.clientCredentials(),
+    getStoredToken: () => ({
+      accessToken: "old",
+      tokenType: "Bearer",
+      refreshToken: "rt1",
+      expiresAt: new Date(0),
+      raw: {},
+    }),
+    storeToken: (t) => void stored.push(t.accessToken),
+  });
+  const [a, b] = await Promise.all([refreshing(`${issuer}/api`), refreshing(`${issuer}/api`)]);
+
+  assert.deepEqual(await a.json(), { auth: "Bearer refreshed" });
+  assert.deepEqual(await b.json(), { auth: "Bearer refreshed" });
+  assert.deepEqual(stored, ["refreshed"], "concurrent requests share one renewal");
+
+  // Token the server no longer accepts: 401, then a new token and one retry.
+  const retrying = createAuthFetch({
+    client,
+    origins: [issuer],
+    getNewToken: () => client.clientCredentials(),
+    getStoredToken: () => ({ accessToken: "stale", tokenType: "Bearer", raw: {} }),
+  });
+  const res = await retrying(`${issuer}/api`, { method: "POST", body: "payload" });
+
+  assert.equal(res.status, 200);
+  assert.match((await res.json()).auth, /^Bearer cc\d+$/);
+  assert.equal(last?.path, "/api");
+  assert.ok(last?.body.has("payload"), "retry resends the body");
+
+  await assert.rejects(retrying("https://evil.test/api"), /not in `origins`/);
+});
+
+test("token requests refuse redirects instead of following them", async () => {
+  const seen: string[] = [];
+  const client = new OAuth2Client({
+    clientId: "c",
+    clientSecret: "s",
+    tokenEndpoint: "https://as.test/token",
+    fetch: async (input, init) => {
+      seen.push(`${String(input)} ${init?.redirect}`);
+
+      return new Response(null, { status: 307, headers: { location: "https://evil.test/token" } });
+    },
+  });
+
+  await assert.rejects(client.refresh("rt"), { code: "invalid_response", status: 307 });
+  assert.deepEqual(seen, ["https://as.test/token manual"], "only the original host was called");
+});
+
+test("refuses plain http outside localhost, and keeps the secret off `options`", async () => {
+  const client = new OAuth2Client({ clientId: "c", clientSecret: "s", tokenEndpoint: "http://as.test/token" });
+
+  await assert.rejects(client.refresh("rt"), /must use https/);
+  assert.equal(JSON.stringify(client).includes('"s"'), false);
+});
