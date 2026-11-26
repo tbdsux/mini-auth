@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
@@ -249,6 +249,42 @@ test("createAuthFetch retries loading stored tokens after a failed load", async 
 
   await assert.rejects(authFetch(`${issuer}/api`), /storage down/);
   assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
+});
+
+const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+test("refresh rejects an id_token from a different issuer", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = (iss: string) => {
+    const data = `${encode({ alg: "RS256" })}.${encode({ iss, sub: "u", aud: "c", iat: now, exp: now + 60 })}`;
+
+    return `${data}.${sign("sha256", Buffer.from(data), privateKey).toString("base64url")}`;
+  };
+  const client = new OAuth2Client({
+    clientId: "c",
+    tokenEndpoint: "https://as.test/token",
+    jwksUri: "https://as.test/jwks",
+    idTokenIssuers: ["https://a.test", "https://b.test"],
+    fetch: async (input) =>
+      String(input) === "https://as.test/jwks"
+        ? Response.json({ keys: [publicKey.export({ format: "jwk" })] })
+        : Response.json({ access_token: "at", id_token: jwt("https://b.test") }),
+  });
+  const old = {
+    accessToken: "old",
+    tokenType: "Bearer",
+    refreshToken: "rt",
+    idTokenClaims: { iss: "https://a.test", sub: "u", aud: "c", iat: now, exp: now + 60 },
+    raw: {},
+  };
+
+  await assert.rejects(client.refresh(old), /different issuer/);
+  assert.equal(
+    (await client.refresh({ ...old, idTokenClaims: { ...old.idTokenClaims, iss: "https://b.test" } })).idTokenClaims
+      ?.iss,
+    "https://b.test",
+  );
 });
 
 test("createAuthFetch normalizes origins and accepts expiresAt restored from JSON", async () => {

@@ -225,7 +225,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
 
   /**
    * Refreshes tokens. Keeps the old refresh token and id_token when the server sends no new ones.
-   * A new id_token is verified and must be for the same user (OpenID Connect Core §12.2).
+   * A new id_token is verified and must be for the same user and issuer (OpenID Connect Core §12.2).
    */
   async refresh(
     tokens: OAuth2Tokens<Claims> | string,
@@ -248,6 +248,10 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
 
       if (old.idTokenClaims && next.idTokenClaims.sub !== old.idTokenClaims.sub) {
         throw new OAuth2Error("invalid_id_token", "Refreshed id_token is for a different user");
+      }
+
+      if (old.idTokenClaims && next.idTokenClaims.iss !== old.idTokenClaims.iss) {
+        throw new OAuth2Error("invalid_id_token", "Refreshed id_token is from a different issuer");
       }
     } else {
       next.idToken = old.idToken;
