@@ -233,3 +233,36 @@ test("refuses plain http outside localhost, and keeps the secret off `options`",
   await assert.rejects(client.refresh("rt"), /must use https/);
   assert.equal(JSON.stringify(client).includes('"s"'), false);
 });
+
+test("createAuthFetch retries loading stored tokens after a failed load", async () => {
+  let loads = 0;
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/token` }),
+    origins: [issuer],
+    getNewToken: () => Promise.reject(new Error("not used")),
+    getStoredToken: async () => {
+      if (++loads === 1) throw new Error("storage down");
+
+      return { accessToken: "ok", tokenType: "Bearer", raw: {} };
+    },
+  });
+
+  await assert.rejects(authFetch(`${issuer}/api`), /storage down/);
+  assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
+});
+
+test("createAuthFetch normalizes origins and accepts expiresAt restored from JSON", async () => {
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/token` }),
+    origins: [`${issuer.toUpperCase()}/`],
+    getNewToken: () => Promise.reject(new Error("not used")),
+    getStoredToken: () => ({
+      accessToken: "ok",
+      tokenType: "Bearer",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString() as unknown as Date,
+      raw: {},
+    }),
+  });
+
+  assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
+});

@@ -22,6 +22,8 @@ export interface AuthFetchOptions {
 export function createAuthFetch(options: AuthFetchOptions): FetchLike {
   const skew = (options.skewSeconds ?? 30) * 1000;
   const send = options.fetch ?? ((input, init) => fetch(input, init));
+  // Compared as origins, so "https://API.example.com/" matches too.
+  const origins = new Set(options.origins.map((origin) => new URL(origin).origin));
   let tokens: Promise<OAuth2Tokens | undefined> | undefined;
   let renewing: Promise<OAuth2Tokens> | undefined;
 
@@ -40,9 +42,18 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
     }));
 
   const current = async (): Promise<OAuth2Tokens> => {
-    const stored = await (tokens ??= Promise.resolve(options.getStoredToken?.()));
+    // A failed load (e.g. storage briefly down) is retried on the next call instead of cached.
+    tokens ??= Promise.resolve()
+      .then(options.getStoredToken)
+      .catch((error: unknown) => {
+        tokens = undefined;
+        throw error;
+      });
 
-    if (stored && (!stored.expiresAt || stored.expiresAt.getTime() - skew > Date.now())) return stored;
+    const stored = await tokens;
+
+    // `new Date` also accepts the ISO string that JSON storage turns a Date into.
+    if (stored && (!stored.expiresAt || new Date(stored.expiresAt).getTime() - skew > Date.now())) return stored;
 
     return renew(stored);
   };
@@ -58,7 +69,7 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
   return async (input, init) => {
     const request = new Request(input, init);
 
-    if (!options.origins.includes(new URL(request.url).origin)) {
+    if (!origins.has(new URL(request.url).origin)) {
       throw new Error(`${request.url} is not in \`origins\`; the access token was not sent`);
     }
 
@@ -66,7 +77,15 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
     const used = await current();
     const res = await withToken(request, used);
 
-    if (res.status !== 401) return res;
+    if (res.status !== 401) {
+      // Release the unused copy of the body. Not awaited: a tee branch's cancel can wait on the other branch.
+      retry.body?.cancel().catch(() => {});
+
+      return res;
+    }
+
+    // Free the connection: an unread body keeps it open in Node and Workers.
+    await res.body?.cancel();
 
     // Another request may have renewed the token while this one was in flight.
     const latest = await tokens;
