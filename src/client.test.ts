@@ -251,6 +251,19 @@ test("createAuthFetch retries loading stored tokens after a failed load", async 
   assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
 });
 
+test("discovery falls back to the OIDC location when the RFC 8414 one redirects", async () => {
+  const client = new OAuth2Client({
+    issuer: "https://as.test",
+    clientId: "c",
+    fetch: async (input) =>
+      String(input) === "https://as.test/.well-known/openid-configuration"
+        ? Response.json({ issuer: "https://as.test", token_endpoint: "https://as.test/token" })
+        : new Response(null, { status: 302, headers: { location: "https://as.test/login" } }),
+  });
+
+  assert.equal((await client.discover()).token_endpoint, "https://as.test/token");
+});
+
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 test("refresh rejects an id_token from a different issuer", async () => {

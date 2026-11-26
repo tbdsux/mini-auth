@@ -394,9 +394,16 @@ async function fetchMetadata(issuer: string, fetchFn: FetchLike): Promise<Server
   ];
 
   for (const url of candidates) {
-    const res = await fetchNoRedirect(fetchFn, url, { headers: { accept: "application/json" } });
+    // A server that redirects the RFC 8414 path may still serve the OIDC one, so try the next.
+    const res = await fetchNoRedirect(fetchFn, url, { headers: { accept: "application/json" } }).catch(
+      (error: unknown) => {
+        if (error instanceof OAuth2Error) return undefined;
 
-    if (!res.ok) continue;
+        throw error;
+      },
+    );
+
+    if (!res?.ok) continue;
 
     const metadata = await readJson(res);
 
