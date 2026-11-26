@@ -125,3 +125,13 @@ test("a public client (no secret) sends only its client_id", async () => {
   assert.equal(bodies[0]?.get("client_id"), "app");
   assert.equal(bodies[0]?.has("client_secret"), false);
 });
+
+test("hostedDomain is compared case-insensitively", async () => {
+  const { fetch } = fakeGoogle(() => undefined);
+  const google = new GoogleClient({ clientId: "app", hostedDomain: "ACME.com", fetch });
+  const claims = await google.verifyIdToken(
+    jwt({ iss: GOOGLE_ISSUER, sub: "1", aud: "app", iat: now(), exp: now() + 60, hd: "acme.com" }),
+  );
+
+  assert.equal(claims.hd, "acme.com");
+});

@@ -101,7 +101,8 @@ export class GoogleClient extends OAuth2Client<GoogleClaims> {
   override async verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<GoogleClaims> {
     const claims = await super.verifyIdToken(idToken, options);
 
-    if (this.hostedDomain && claims.hd !== this.hostedDomain) {
+    // Domains are case-insensitive.
+    if (this.hostedDomain && claims.hd?.toLowerCase() !== this.hostedDomain.toLowerCase()) {
       throw new OAuth2Error("invalid_id_token", `Account is not in the ${this.hostedDomain} domain`);
     }
 
