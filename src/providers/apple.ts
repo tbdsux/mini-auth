@@ -38,7 +38,7 @@ export interface AppleUser {
   name?: { firstName?: string; lastName?: string };
 }
 
-export interface AppleTokens extends OAuth2Tokens {
+export interface AppleTokens extends OAuth2Tokens<AppleClaims> {
   user?: AppleUser;
 }
 
@@ -55,7 +55,7 @@ export interface AppleClaims extends IdTokenClaims {
  * minted and cached here. With `name` or `email` scopes Apple POSTs the callback:
  * pass the form body (`new URLSearchParams(await request.text())`) to `callback`.
  */
-export class AppleClient extends OAuth2Client {
+export class AppleClient extends OAuth2Client<AppleClaims> {
   constructor({ teamId, keyId, privateKey, issuer, ...options }: AppleClientOptions) {
     const base = {
       ...options,
@@ -106,10 +106,6 @@ export class AppleClient extends OAuth2Client {
     }
 
     return tokens;
-  }
-
-  override verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<AppleClaims> {
-    return super.verifyIdToken(idToken, options);
   }
 }
 

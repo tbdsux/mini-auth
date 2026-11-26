@@ -23,12 +23,8 @@ export interface CognitoClaims extends IdTokenClaims {
  * Amazon Cognito user pool sign-in (OpenID Connect). Discovery points the client at
  * your pool's hosted UI domain, so only the region and pool ID are needed.
  */
-export class CognitoClient extends OidcProvider {
+export class CognitoClient extends OidcProvider<CognitoClaims> {
   constructor({ region, userPoolId, issuer, ...options }: CognitoClientOptions) {
     super({ ...options, issuer: issuer ?? `https://cognito-idp.${region}.amazonaws.com/${userPoolId}` });
-  }
-
-  override verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<CognitoClaims> {
-    return super.verifyIdToken(idToken, options);
   }
 }

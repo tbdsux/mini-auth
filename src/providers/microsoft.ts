@@ -35,7 +35,7 @@ function admits(tenant: string, tid: string): boolean {
 }
 
 /** Sign in with Microsoft Entra ID (work and school) and personal Microsoft accounts. */
-export class MicrosoftClient extends OidcProvider {
+export class MicrosoftClient extends OidcProvider<MicrosoftClaims> {
   constructor({ tenant = "common", issuer, ...options }: MicrosoftClientOptions) {
     super(
       issuer
@@ -51,9 +51,5 @@ export class MicrosoftClient extends OidcProvider {
               typeof claims.tid === "string" && iss === `${AUTHORITY}/${claims.tid}/v2.0` && admits(tenant, claims.tid),
           },
     );
-  }
-
-  override verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<MicrosoftClaims> {
-    return super.verifyIdToken(idToken, options);
   }
 }

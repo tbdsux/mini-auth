@@ -20,13 +20,9 @@ export interface ClerkClaims extends IdTokenClaims {
 }
 
 /** Sign in with Clerk as an OAuth/OpenID Connect provider. */
-export class ClerkClient extends OidcProvider {
+export class ClerkClient extends OidcProvider<ClerkClaims> {
   // oxlint-disable-next-line no-useless-constructor -- narrows the options type (issuer required)
   constructor(options: ClerkClientOptions) {
     super(options);
-  }
-
-  override verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<ClerkClaims> {
-    return super.verifyIdToken(idToken, options);
   }
 }

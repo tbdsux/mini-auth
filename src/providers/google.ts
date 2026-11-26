@@ -42,7 +42,7 @@ export interface GoogleClaims extends IdTokenClaims {
 }
 
 /** Google sign-in with Google's endpoints built in, so no discovery request is needed. */
-export class GoogleClient extends OAuth2Client {
+export class GoogleClient extends OAuth2Client<GoogleClaims> {
   readonly hostedDomain: string | undefined;
 
   constructor({ hostedDomain, issuer, ...options }: GoogleClientOptions) {
@@ -84,7 +84,10 @@ export class GoogleClient extends OAuth2Client {
     });
   }
 
-  override async callback(callback: string | URL | URLSearchParams, checks: CallbackChecks): Promise<OAuth2Tokens> {
+  override async callback(
+    callback: string | URL | URLSearchParams,
+    checks: CallbackChecks,
+  ): Promise<OAuth2Tokens<GoogleClaims>> {
     const tokens = await super.callback(callback, checks);
 
     // Without an id_token there is no `hd` claim to check.
@@ -96,7 +99,7 @@ export class GoogleClient extends OAuth2Client {
   }
 
   override async verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<GoogleClaims> {
-    const claims: GoogleClaims = await super.verifyIdToken(idToken, options);
+    const claims = await super.verifyIdToken(idToken, options);
 
     if (this.hostedDomain && claims.hd !== this.hostedDomain) {
       throw new OAuth2Error("invalid_id_token", `Account is not in the ${this.hostedDomain} domain`);

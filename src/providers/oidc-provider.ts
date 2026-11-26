@@ -1,4 +1,5 @@
 import { type AuthorizeOptions, type AuthorizeResult, type FetchLike, OAuth2Client } from "../client.ts";
+import type { IdTokenClaims } from "../oidc.ts";
 
 export interface OidcProviderOptions {
   clientId: string;
@@ -14,7 +15,7 @@ export interface OidcAuthorizeOptions extends Omit<AuthorizeOptions, "scopes"> {
 }
 
 /** Shared base for OpenID Connect providers: default scopes and `offline` access. */
-export class OidcProvider extends OAuth2Client {
+export class OidcProvider<Claims extends IdTokenClaims = IdTokenClaims> extends OAuth2Client<Claims> {
   override authorize({
     scopes = ["openid", "profile", "email"],
     offline,

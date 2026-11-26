@@ -3,7 +3,7 @@ import { checkIdToken, type IdTokenClaims, type Jwk } from "./oidc.ts";
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export interface OAuth2Tokens {
+export interface OAuth2Tokens<Claims extends IdTokenClaims = IdTokenClaims> {
   accessToken: string;
   tokenType: string;
   refreshToken?: string;
@@ -12,7 +12,7 @@ export interface OAuth2Tokens {
   scopes?: string[];
   idToken?: string;
   /** Claims of `idToken`, set only after its signature and claims are verified. */
-  idTokenClaims?: IdTokenClaims;
+  idTokenClaims?: Claims;
   /** The full token response, for provider-specific fields. */
   raw: Record<string, unknown>;
 }
@@ -88,7 +88,7 @@ const RESERVED_PARAMS = new Set([
 
 const JWKS_COOLDOWN_MS = 60_000;
 
-export class OAuth2Client {
+export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   /** The options without `clientSecret`, which is kept private so logging the client can't leak it. */
   readonly options: Omit<OAuth2ClientOptions, "clientSecret">;
   #clientSecret: OAuth2ClientOptions["clientSecret"];
@@ -153,7 +153,7 @@ export class OAuth2Client {
    * Pass the callback URL, or the form body for `response_mode=form_post`.
    * Any id_token is verified; one is required when `checks.nonce` is set.
    */
-  async callback(callback: string | URL | URLSearchParams, checks: CallbackChecks): Promise<OAuth2Tokens> {
+  async callback(callback: string | URL | URLSearchParams, checks: CallbackChecks): Promise<OAuth2Tokens<Claims>> {
     const query = callback instanceof URLSearchParams ? callback : new URL(callback).searchParams;
 
     // An empty stored value (a missing session cookie) must not match a callback without state, or skip PKCE.
@@ -205,7 +205,7 @@ export class OAuth2Client {
   }
 
   /** Verifies an OpenID Connect id_token: signature against the issuer's JWKS, iss, aud, azp, exp, iat, nbf and nonce. */
-  verifyIdToken(idToken: string, options: { nonce?: string } = {}): Promise<IdTokenClaims> {
+  verifyIdToken(idToken: string, options: { nonce?: string } = {}): Promise<Claims> {
     const { issuer, clientId, idTokenIssuers = issuer ? [issuer] : [] } = this.options;
 
     if (!idTokenIssuers.length) return Promise.reject(new Error("Set `issuer` to verify id_tokens"));
@@ -215,7 +215,7 @@ export class OAuth2Client {
       clientId,
       nonce: options.nonce,
       getKeys: (refresh) => this.#keys(refresh),
-    });
+    }) as Promise<Claims>;
   }
 
   /** Client credentials grant (RFC 6749 §4.4), for machine-to-machine access. */
@@ -227,8 +227,11 @@ export class OAuth2Client {
    * Refreshes tokens. Keeps the old refresh token and id_token when the server sends no new ones.
    * A new id_token is verified and must be for the same user (OpenID Connect Core §12.2).
    */
-  async refresh(tokens: OAuth2Tokens | string, options: { scopes?: string[] } = {}): Promise<OAuth2Tokens> {
-    const old: Partial<OAuth2Tokens> = typeof tokens === "string" ? { refreshToken: tokens } : tokens;
+  async refresh(
+    tokens: OAuth2Tokens<Claims> | string,
+    options: { scopes?: string[] } = {},
+  ): Promise<OAuth2Tokens<Claims>> {
+    const old: Partial<OAuth2Tokens<Claims>> = typeof tokens === "string" ? { refreshToken: tokens } : tokens;
 
     if (!old.refreshToken) throw new Error("No refresh token");
 
@@ -318,7 +321,7 @@ export class OAuth2Client {
     return url;
   }
 
-  async #grant(params: Record<string, string | undefined>): Promise<OAuth2Tokens> {
+  async #grant(params: Record<string, string | undefined>): Promise<OAuth2Tokens<Claims>> {
     const body = new URLSearchParams();
 
     for (const [key, value] of Object.entries(params)) if (value) body.set(key, value);
@@ -406,7 +409,7 @@ async function fetchMetadata(issuer: string, fetchFn: FetchLike): Promise<Server
   throw new Error(`No authorization server metadata found for ${issuer}`);
 }
 
-function parseTokens(data: Record<string, unknown>): OAuth2Tokens {
+function parseTokens<Claims extends IdTokenClaims>(data: Record<string, unknown>): OAuth2Tokens<Claims> {
   // Some providers (GitHub) send token errors with HTTP 200.
   if (str(data.error)) throw OAuth2Error.from(data);
 
