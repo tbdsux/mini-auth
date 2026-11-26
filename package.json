@@ -1,12 +1,18 @@
 {
   "name": "mini-oauth",
   "version": "0.1.0",
-  "description": "Opinionated, zero-dependency OAuth2 client for Node 24+",
+  "description": "Opinionated, zero-dependency OAuth2 client for Node 24+ and edge runtimes",
+  "homepage": "https://git.tbdh.app/tbdsux/mini-oauth",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://git.tbdh.app/tbdsux/mini-oauth.git"
+  },
   "files": [
     "dist"
   ],
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./dist/index.js",
     "./providers/*": "./dist/providers/*.js",
