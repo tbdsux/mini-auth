@@ -94,6 +94,10 @@ test("revoke calls GitHub's token API with Basic auth", async () => {
   const github = new GitHubClient({ clientId: "Iv1", clientSecret: "sec", fetch });
 
   await github.revoke("gho_1");
-  assert.equal(new Headers(requests[0]?.init?.headers).get("authorization"), `Basic ${btoa("Iv1:sec")}`);
+  const headers = new Headers(requests[0]?.init?.headers);
+
+  assert.equal(headers.get("authorization"), `Basic ${btoa("Iv1:sec")}`);
+  assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(headers.get("user-agent"), "mini-oauth", "GitHub rejects requests without one");
   assert.deepEqual(JSON.parse(String(requests[0]?.init?.body)), { access_token: "gho_1" });
 });

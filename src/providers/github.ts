@@ -1,7 +1,12 @@
 import { type AuthorizeOptions, type AuthorizeResult, type FetchLike, OAuth2Client } from "../client.ts";
 import { isObject, OAuth2Error, str } from "../errors.ts";
 
-const API_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+// GitHub's API rejects requests without a User-Agent, and Cloudflare Workers sends none.
+const API_HEADERS = {
+  accept: "application/vnd.github+json",
+  "x-github-api-version": "2022-11-28",
+  "user-agent": "mini-oauth",
+};
 
 export interface GitHubClientOptions {
   clientId: string;
@@ -64,7 +69,11 @@ export class GitHubClient extends OAuth2Client {
     const { clientId } = this.options;
     const res = await this.fetch(`${this.apiUrl}/applications/${encodeURIComponent(clientId)}/token`, {
       method: "DELETE",
-      headers: { ...API_HEADERS, authorization: `Basic ${btoa(`${clientId}:${this.#clientSecret}`)}` },
+      headers: {
+        ...API_HEADERS,
+        "content-type": "application/json",
+        authorization: `Basic ${btoa(`${clientId}:${this.#clientSecret}`)}`,
+      },
       body: JSON.stringify({ access_token: accessToken }),
     });
 
