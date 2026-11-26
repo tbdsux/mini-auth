@@ -6,7 +6,7 @@ import { MicrosoftClient } from "./microsoft.ts";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const now = () => Math.floor(Date.now() / 1000);
-const contoso = "11111111-1111-1111-1111-111111111111";
+const contoso = "c0a7c0a7-1111-4aaa-b111-11111111abcd";
 const fabrikam = "22222222-2222-2222-2222-222222222222";
 
 function idToken(tid: string, iss = `https://login.microsoftonline.com/${tid}/v2.0`): string {
@@ -15,11 +15,20 @@ function idToken(tid: string, iss = `https://login.microsoftonline.com/${tid}/v2
   return `${data}.${sign("sha256", Buffer.from(data), privateKey).toString("base64url")}`;
 }
 
-// Serves the signing keys at whichever tenant path the client asks for.
-const fetch = async (input: RequestInfo | URL) =>
-  String(input).endsWith("/discovery/v2.0/keys")
-    ? Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }] })
-    : new Response(null, { status: 404 });
+// Serves the signing keys at whichever tenant path the client asks for, and contoso's discovery document.
+const fetch = async (input: RequestInfo | URL) => {
+  const url = String(input);
+
+  if (url.endsWith("/discovery/v2.0/keys")) {
+    return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }] });
+  }
+
+  if (url === "https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration") {
+    return Response.json({ issuer: `https://login.microsoftonline.com/${contoso}/v2.0` });
+  }
+
+  return new Response(null, { status: 404 });
+};
 
 test("common tenant accepts any tenant whose iss matches its own tid", async () => {
   const microsoft = new MicrosoftClient({ clientId: "app", fetch });
@@ -33,11 +42,24 @@ test("common tenant accepts any tenant whose iss matches its own tid", async () 
   await assert.rejects(microsoft.verifyIdToken(idToken(contoso, "https://evil.test/v2.0")), /not an accepted issuer/);
 });
 
-test("a tenant ID admits only that tenant", async () => {
-  const microsoft = new MicrosoftClient({ clientId: "app", tenant: contoso, fetch });
+test("a tenant ID admits only that tenant, in any letter case", async () => {
+  for (const tenant of [contoso, contoso.toUpperCase()]) {
+    const microsoft = new MicrosoftClient({ clientId: "app", tenant, fetch });
 
-  await microsoft.verifyIdToken(idToken(contoso));
-  await assert.rejects(microsoft.verifyIdToken(idToken(fabrikam)), /not an accepted issuer/);
+    await microsoft.verifyIdToken(idToken(contoso));
+    await assert.rejects(microsoft.verifyIdToken(idToken(fabrikam)), /not an accepted issuer/);
+  }
+});
+
+test("a tenant domain name admits only the tenant it resolves to", async () => {
+  const microsoft = new MicrosoftClient({ clientId: "app", tenant: "contoso.onmicrosoft.com", fetch });
+
+  assert.equal((await microsoft.verifyIdToken(idToken(contoso))).tid, contoso);
+  await assert.rejects(microsoft.verifyIdToken(idToken(fabrikam)), /not from the contoso\.onmicrosoft\.com tenant/);
+
+  const unknown = new MicrosoftClient({ clientId: "app", tenant: "nobody.example", fetch });
+
+  await assert.rejects(unknown.verifyIdToken(idToken(contoso)), { code: "invalid_response" });
 });
 
 test("consumers and organizations admit only their kind of account", async () => {
