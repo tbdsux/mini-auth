@@ -63,30 +63,35 @@ export async function checkIdToken(token: string, checks: IdTokenChecks): Promis
 
   if (!algorithm) fail(`Unsupported id_token alg ${alg}`);
 
-  const candidates = (keys: Jwk[]) =>
-    keys.filter((k) => k.use !== "enc" && (!header.kid || k.kid === header.kid) && (!k.alg || k.alg === alg));
-  let keys = candidates(await checks.getKeys(false));
-
-  // No matching key: the issuer may have rotated keys since we cached them.
-  if (!keys.length) keys = candidates(await checks.getKeys(true));
-
   const data = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
   const signature = decodeBase64Url(encodedSignature);
-  let verified = false;
 
-  for (const { kty, n, e, crv, x, y } of keys) {
-    try {
-      const key = await crypto.subtle.importKey("jwk", { kty, n, e, crv, x, y }, algorithm[0], false, ["verify"]);
+  const verifies = async (keys: Jwk[]): Promise<boolean> => {
+    const matching = keys.filter(
+      (k) => k.use !== "enc" && (!header.kid || k.kid === header.kid) && (!k.alg || k.alg === alg),
+    );
 
-      verified = await crypto.subtle.verify(algorithm[1], key, signature, data);
-    } catch {
-      // Key type doesn't fit this alg; try the next one.
+    for (const { kty, n, e, crv, x, y } of matching) {
+      try {
+        const key = await crypto.subtle.importKey("jwk", { kty, n, e, crv, x, y }, algorithm[0], false, ["verify"]);
+
+        if (await crypto.subtle.verify(algorithm[1], key, signature, data)) return true;
+      } catch {
+        // Key type doesn't fit this alg; try the next one.
+      }
     }
 
-    if (verified) break;
-  }
+    return false;
+  };
 
-  if (!verified) fail("id_token signature is invalid or its key is unknown");
+  const cached = await checks.getKeys(false);
+
+  // No cached key verifies: the issuer may have rotated keys, even under the same or no kid.
+  if (!(await verifies(cached))) {
+    const fresh = await checks.getKeys(true);
+
+    if (fresh === cached || !(await verifies(fresh))) fail("id_token signature is invalid or its key is unknown");
+  }
 
   const now = Date.now() / 1000;
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];

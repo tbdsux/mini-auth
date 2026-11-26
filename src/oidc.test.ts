@@ -132,6 +132,29 @@ test("accepts ES256 and EdDSA, and picks up rotated keys at most once a minute",
   assert.equal(result.sub, "user-2");
 });
 
+test("picks up keys rotated under the same kid", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+
+  const original = keys;
+
+  t.after(() => {
+    keys = original;
+  });
+
+  const client = new OAuth2Client({ issuer, clientId: "app" });
+
+  await client.verifyIdToken(jwt(claims()));
+
+  const rotated = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+  keys = [publicJwk(rotated.publicKey, "rsa"), ...keys.filter((k) => k.kid !== "rsa")];
+  const token = jwt(claims({ sub: "user-3" }), { key: rotated.privateKey });
+
+  await assert.rejects(client.verifyIdToken(token), /key is unknown/, "no refetch right after a fetch");
+  t.mock.timers.tick(61_000);
+  assert.equal((await client.verifyIdToken(token)).sub, "user-3");
+});
+
 test("refresh verifies a new id_token for the same user, or keeps the old one", async () => {
   const client = new OAuth2Client({ issuer, clientId: "app" });
   const oldIdToken = jwt(claims());
