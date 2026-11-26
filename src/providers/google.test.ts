@@ -109,3 +109,19 @@ test("hostedDomain rejects a sign-in without an id_token", async () => {
     code: "invalid_id_token",
   });
 });
+
+test("a public client (no secret) sends only its client_id", async () => {
+  const bodies: URLSearchParams[] = [];
+  const google = new GoogleClient({
+    clientId: "app",
+    fetch: async (_input, init) => {
+      bodies.push(new URLSearchParams(String(init?.body)));
+
+      return Response.json({ access_token: "ya29" });
+    },
+  });
+
+  await google.refresh("rt");
+  assert.equal(bodies[0]?.get("client_id"), "app");
+  assert.equal(bodies[0]?.has("client_secret"), false);
+});

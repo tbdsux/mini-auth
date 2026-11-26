@@ -46,8 +46,8 @@ export class GoogleClient extends OAuth2Client<GoogleClaims> {
   readonly hostedDomain: string | undefined;
 
   constructor({ hostedDomain, issuer, ...options }: GoogleClientOptions) {
-    // Google's docs send the client credentials in the body.
-    const base = { ...options, authMethod: "client_secret_post" } as const;
+    // Google's docs send the client credentials in the body; public clients (PKCE only) send none.
+    const base = { ...options, authMethod: options.clientSecret ? "client_secret_post" : "none" } as const;
 
     super(
       issuer

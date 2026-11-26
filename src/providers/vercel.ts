@@ -32,7 +32,7 @@ export class VercelClient extends OidcProvider {
       tokenEndpoint: `${apiUrl}/login/oauth/token`,
       revocationEndpoint: `${apiUrl}/login/oauth/token/revoke`,
       jwksUri: `${baseUrl}/.well-known/jwks`,
-      authMethod: "client_secret_post",
+      authMethod: options.clientSecret ? "client_secret_post" : "none",
     });
     this.apiUrl = apiUrl;
   }
