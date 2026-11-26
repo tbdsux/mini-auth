@@ -17,7 +17,7 @@ export interface SlackClientOptions {
 }
 
 export interface SlackAuthorizeOptions extends Omit<AuthorizeOptions, "scopes"> {
-  /** Bot token scopes, e.g. `chat:write`. */
+  /** Bot token scopes, e.g. `chat:write`. At least one: Slack returns no bot token without them. */
   scopes: string[];
   /** User token scopes, returned as `authedUser.accessToken`. */
   userScopes?: string[];
@@ -53,6 +53,13 @@ export class SlackClient extends OAuth2Client {
   }
 
   override authorize({ userScopes, params, ...options }: SlackAuthorizeOptions): Promise<AuthorizeResult> {
+    // shortcut: user-token-only installs are unsupported (no top-level access_token); handle `authed_user` if needed.
+    if (!options.scopes.length) {
+      return Promise.reject(
+        new Error("SlackClient needs at least one bot scope; Slack issues no bot token without one"),
+      );
+    }
+
     return super.authorize({
       ...options,
       params: { ...(userScopes?.length && { user_scope: userScopes.join(",") }), ...params },
