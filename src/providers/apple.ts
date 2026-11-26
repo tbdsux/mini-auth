@@ -6,7 +6,7 @@ import {
   OAuth2Client,
   type OAuth2Tokens,
 } from "../client.ts";
-import { isObject } from "../errors.ts";
+import { isObject, str } from "../errors.ts";
 import type { IdTokenClaims } from "../oidc.ts";
 
 const APPLE = "https://appleid.apple.com";
@@ -25,7 +25,8 @@ export interface AppleClientOptions {
   fetch?: FetchLike;
 }
 
-export interface AppleAuthorizeOptions extends Omit<AuthorizeOptions, "scopes"> {
+/** No `nonce` option: Apple always returns an id_token, so a nonce is always sent. */
+export interface AppleAuthorizeOptions extends Omit<AuthorizeOptions, "scopes" | "nonce"> {
   /** Defaults to `name email`. Either one switches Apple to `response_mode=form_post`. */
   scopes?: string[];
 }
@@ -99,7 +100,12 @@ export class AppleClient extends OAuth2Client<AppleClaims> {
       try {
         const parsed: unknown = JSON.parse(user);
 
-        if (isObject(parsed)) tokens.user = { name: isObject(parsed.name) ? parsed.name : undefined };
+        const name = isObject(parsed) && isObject(parsed.name) ? parsed.name : undefined;
+
+        // Unsigned browser input: keep only the string fields the type promises.
+        if (isObject(parsed)) {
+          tokens.user = { name: name && { firstName: str(name.firstName), lastName: str(name.lastName) } };
+        }
       } catch {
         // Ignore a malformed `user` field: the verified id_token still identifies the user.
       }
