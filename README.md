@@ -2,7 +2,7 @@
 
 Opinionated, zero-dependency OAuth2 client for Node 24+ and edge runtimes. Built only on web-standard `fetch` and Web Crypto.
 
-Opinions: PKCE (S256) and `state` are always on, endpoints come from discovery, requests need https (plain http only on localhost) and never follow redirects, and every failure is an `OAuth2Error` with the server's `code`.
+Opinions: PKCE (S256) and `state` are always on, endpoints come from discovery, requests need https (plain http only on localhost) and never follow redirects, and protocol failures (server errors, a bad `state` or `iss`, an invalid id_token) are an `OAuth2Error` with a `code`. Setup and discovery problems, such as a missing endpoint or a non-https URL, throw a plain `Error`.
 
 ## Runtimes
 
