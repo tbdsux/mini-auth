@@ -102,6 +102,9 @@ export async function checkIdToken(token: string, checks: IdTokenChecks): Promis
 
   if (!audience.includes(checks.clientId)) fail("id_token aud does not include this client");
 
+  // OpenID Connect Core §3.1.3.7 step 4: several audiences need an azp naming this client.
+  if (audience.length > 1 && claims.azp === undefined) fail("id_token has several audiences but no azp");
+
   if (claims.azp !== undefined && claims.azp !== checks.clientId) fail("id_token azp is another client");
 
   if (typeof claims.sub !== "string" || !claims.sub) fail("id_token has no sub");

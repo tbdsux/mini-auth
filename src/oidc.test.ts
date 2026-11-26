@@ -95,6 +95,7 @@ test("rejects id_tokens that fail any check", async () => {
     ["missing nonce", jwt(claims()), { nonce: "b" }],
     ["other audience", jwt(claims({ aud: ["other"] }))],
     ["other azp", jwt(claims({ aud: ["app", "other"], azp: "other" }))],
+    ["several audiences, no azp", jwt(claims({ aud: ["app", "other"] }))],
     ["other issuer", jwt(claims({ iss: "https://evil.test" }))],
     ["expired", jwt(claims({ exp: now() - 120 }))],
     ["not yet valid", jwt(claims({ nbf: now() + 120 }))],

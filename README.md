@@ -34,7 +34,7 @@ tokens.idTokenClaims?.sub; // set only after verification
 
 ## OpenID Connect
 
-When the token response has an `id_token`, it is verified before you see it: its signature is checked against the issuer's JWKS (RS*, PS*, ES*, EdDSA; `none` and HMAC are rejected), along with `iss`, `aud`, `azp`, `exp`, `iat`, `nbf` (60s clock skew) and `nonce`. Keys are cached and refetched when none of them verifies the token (an unknown `kid`, or keys rotated under the same one), at most once a minute. On `refresh`, a new id_token must have the same `sub` and `iss`; without one, the old id_token is kept.
+When the token response has an `id_token`, it is verified before you see it: its signature is checked against the issuer's JWKS (RS*, PS*, ES*, EdDSA; `none` and HMAC are rejected), along with `iss`, `aud`, `azp`, `exp`, `iat`, `nbf` (60s clock skew) and `nonce`. Keys are cached and refetched when none of them verifies the token (an unknown `kid`, or keys rotated under the same one), at most once a minute. A token with several audiences must have an `azp`. On `refresh`, a new id_token must have the same `sub` and `iss`; without one, the old id_token is kept.
 
 ```ts
 const claims = await client.verifyIdToken(idToken, { nonce }); // verify one yourself
