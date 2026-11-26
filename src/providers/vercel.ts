@@ -25,6 +25,8 @@ export class VercelClient extends OidcProvider {
   readonly apiUrl: string;
 
   constructor({ baseUrl = "https://vercel.com", apiUrl = "https://api.vercel.com", ...options }: VercelClientOptions) {
+    baseUrl = baseUrl.replace(/\/+$/, "");
+    apiUrl = apiUrl.replace(/\/+$/, "");
     super({
       ...options,
       issuer: baseUrl,

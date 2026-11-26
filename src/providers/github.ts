@@ -46,6 +46,8 @@ export class GitHubClient extends OAuth2Client {
   readonly #clientSecret: string;
 
   constructor({ baseUrl = "https://github.com", apiUrl = "https://api.github.com", ...options }: GitHubClientOptions) {
+    baseUrl = baseUrl.replace(/\/+$/, "");
+    apiUrl = apiUrl.replace(/\/+$/, "");
     super({
       ...options,
       authorizationEndpoint: `${baseUrl}/login/oauth/authorize`,

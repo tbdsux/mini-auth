@@ -29,6 +29,8 @@ export class LinearClient extends OAuth2Client {
   readonly apiUrl: string;
 
   constructor({ baseUrl = "https://linear.app", apiUrl = "https://api.linear.app", ...options }: LinearClientOptions) {
+    baseUrl = baseUrl.replace(/\/+$/, "");
+    apiUrl = apiUrl.replace(/\/+$/, "");
     super({
       ...options,
       authorizationEndpoint: `${baseUrl}/oauth/authorize`,

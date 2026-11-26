@@ -42,6 +42,7 @@ export class SlackClient extends OAuth2Client {
   readonly baseUrl: string;
 
   constructor({ baseUrl = "https://slack.com", ...options }: SlackClientOptions) {
+    baseUrl = baseUrl.replace(/\/+$/, "");
     super({
       ...options,
       authorizationEndpoint: `${baseUrl}/oauth/v2/authorize`,

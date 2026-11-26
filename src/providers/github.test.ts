@@ -101,3 +101,19 @@ test("revoke calls GitHub's token API with Basic auth", async () => {
   assert.equal(headers.get("user-agent"), "mini-oauth", "GitHub rejects requests without one");
   assert.deepEqual(JSON.parse(String(requests[0]?.init?.body)), { access_token: "gho_1" });
 });
+
+test("trailing slashes on baseUrl and apiUrl are ignored", async () => {
+  const { fetch, requests } = fakeGitHub({ "GET https://api.github.com/user": () => Response.json(user) });
+  const github = new GitHubClient({
+    clientId: "Iv1",
+    clientSecret: "sec",
+    baseUrl: "https://github.com/",
+    apiUrl: "https://api.github.com/",
+    fetch,
+  });
+  const { url } = await github.authorize({ redirectUri });
+
+  assert.equal(url.origin + url.pathname, "https://github.com/login/oauth/authorize");
+  await github.getUser("gho_1");
+  assert.equal(requests[0]?.url, "https://api.github.com/user");
+});
