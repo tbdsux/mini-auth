@@ -2,9 +2,10 @@
 
 Small, zero-dependency auth libraries for Node 24+ and edge runtimes.
 
-| Package                             | Description                    |
-| ----------------------------------- | ------------------------------ |
-| [`mini-oauth`](packages/mini-oauth) | OAuth2 / OpenID Connect client |
+| Package                                             | Description                                    |
+| --------------------------------------------------- | ---------------------------------------------- |
+| [`mini-oauth`](packages/mini-oauth)                 | OAuth2 / OpenID Connect client                 |
+| [`mini-oidc-provider`](packages/mini-oidc-provider) | OpenID Connect provider (authorization server) |
 
 ## Development
 
