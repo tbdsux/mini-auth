@@ -1,3 +1,6 @@
+packages:
+  - packages/*
+
 # workerd (via miniflare, for edge tests) works without its postinstall script, so it is not allowed to run.
 allowBuilds:
   workerd: false
