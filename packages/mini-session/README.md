@@ -6,24 +6,165 @@ The session data lives in the cookie itself, encrypted and authenticated with AE
 
 ## Usage
 
+`createSession` reads and writes the session cookie on web-standard requests, so it works the same in every framework:
+
+```ts
+import { createSession } from "mini-session";
+
+const session = createSession<{ userId: string }>({
+  secrets: [env.SESSION_SECRET], // at least 32 characters, e.g. `openssl rand -base64 32`
+  maxAge: 60 * 60 * 24 * 7, // seconds
+});
+
+// Each request: null when the cookie is missing, tampered with, expired or sealed by an unknown secret.
+const data = await session.get(request);
+
+// Sign in: a `Set-Cookie` value for the sealed data.
+response.headers.append("Set-Cookie", await session.commit({ userId: user.id }));
+
+// Sign out: a `Set-Cookie` value that expires the cookie.
+response.headers.append("Set-Cookie", session.destroy());
+```
+
+`get` takes a `Request`, `Headers`, a Node, Express or Fastify request, or the `Cookie` header itself. `commit` takes anything `JSON.stringify` can hold; to extend a session, commit it again.
+
+Options: `secrets` and `maxAge` (required), `cookieName` (default `"session"`) and `cookie`, the attributes from [Cookies](#cookies) (`domain`, `path`, `httpOnly`, `secure`, `sameSite`). A bad cookie name or attribute throws when the session is created.
+
+## Frameworks
+
+The core covers Hono, Next.js middleware and route handlers, Remix / React Router, SvelteKit, Astro, Nuxt / H3, TanStack Start, Cloudflare Workers, Express, Fastify and Node `http`, each in a line or two. Next.js server components and server actions only see the `cookies()` store, so they get an adapter: `mini-session/next`.
+
+### Next.js
+
+```ts
+// lib/session.ts
+import { cookies } from "next/headers";
+import { nextSession } from "mini-session/next";
+
+export const session = nextSession<{ userId: string }>({ secrets: [process.env.SESSION_SECRET!], maxAge, cookies });
+
+// Server components, server actions and route handlers:
+const data = await session.get();
+
+// Server actions and route handlers (Next.js forbids setting cookies while rendering):
+await session.commit({ userId: user.id });
+await session.destroy();
+```
+
+In middleware (`proxy.ts`), use the core: `await session.get(request)` and `response.headers.append("Set-Cookie", await session.commit(data))`.
+
+### Hono
+
+```ts
+app.get("/me", async (c) => c.json(await session.get(c.req.raw)));
+
+app.post("/login", async (c) => {
+  c.header("Set-Cookie", await session.commit({ userId }), { append: true });
+
+  return c.redirect("/");
+});
+```
+
+### Express, Fastify and Node `http`
+
+```ts
+const data = await session.get(req); // also Fastify's `request`
+
+res.append("Set-Cookie", await session.commit({ userId })); // Express
+reply.header("Set-Cookie", await session.commit({ userId })); // Fastify
+res.appendHeader("Set-Cookie", await session.commit({ userId })); // Node http
+```
+
+### Remix / React Router
+
+```ts
+export async function loader({ request }: Route.LoaderArgs) {
+  return { user: await session.get(request) };
+}
+
+export async function action({ request }: Route.ActionArgs) {
+  return redirect("/", { headers: { "Set-Cookie": await session.commit({ userId }) } });
+}
+```
+
+### SvelteKit
+
+```ts
+// hooks.server.ts
+export const handle: Handle = async ({ event, resolve }) => {
+  event.locals.session = await session.get(event.request);
+
+  return resolve(event);
+};
+
+// +server.ts endpoints return a Response:
+return new Response(null, { status: 204, headers: { "Set-Cookie": await session.commit({ userId }) } });
+```
+
+Form actions and `load` can only set cookies through `cookies.set`, so seal the data directly there: `cookies.set("session", await seal({ userId }, { secrets, maxAge }), { path: "/", maxAge })`.
+
+### Astro
+
+```ts
+// src/middleware.ts
+export const onRequest = defineMiddleware(async (context, next) => {
+  context.locals.session = await session.get(context.request);
+
+  return next();
+});
+
+// Pages and endpoints:
+Astro.response.headers.append("Set-Cookie", await session.commit({ userId }));
+```
+
+### Nuxt / H3
+
+```ts
+export default defineEventHandler(async (event) => {
+  const data = await session.get(event.headers);
+
+  appendResponseHeader(event, "Set-Cookie", await session.commit({ userId }));
+});
+```
+
+### TanStack Start
+
+```ts
+import { appendResponseHeader, getRequestHeader } from "@tanstack/react-start/server";
+
+const data = await session.get(getRequestHeader("cookie"));
+
+appendResponseHeader("Set-Cookie", await session.commit({ userId }));
+```
+
+Server routes receive `{ request }` and return a `Response`, like Cloudflare Workers.
+
+### Cloudflare Workers
+
+```ts
+export default {
+  async fetch(request, env) {
+    const data = await session.get(request);
+
+    return new Response(null, { status: 204, headers: { "Set-Cookie": await session.commit({ userId }) } });
+  },
+};
+```
+
+## Low-level API
+
+`seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover:
+
 ```ts
 import { parseCookies, seal, serializeCookie, unseal } from "mini-session";
 
-const secrets = [env.SESSION_SECRET]; // at least 32 characters, e.g. `openssl rand -base64 32`
-const maxAge = 60 * 60 * 24 * 7; // seconds
-
-// Sign in: seal the data and set the cookie.
 const token = await seal({ userId: user.id }, { secrets, maxAge });
 response.headers.append("set-cookie", serializeCookie("session", token, { maxAge }));
 
-// Each request: null when the cookie is missing, tampered with, expired or sealed by an unknown secret.
-const session = await unseal<{ userId: string }>(parseCookies(request.headers.get("cookie")).session, { secrets });
+const data = await unseal<{ userId: string }>(parseCookies(request.headers.get("cookie")).session, { secrets });
 
-// Sign out: expire the cookie.
 response.headers.append("set-cookie", serializeCookie("session", "", { maxAge: 0 }));
 ```
-
-`seal` takes anything `JSON.stringify` can hold. To extend a session, seal it again and set a fresh cookie.
 
 ## Key rotation
 

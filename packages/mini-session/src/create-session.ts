@@ -1,0 +1,61 @@
+import { type CookieOptions, parseCookies, serializeCookie } from "./cookie.ts";
+import { seal, unseal } from "./session.ts";
+
+export interface SessionOptions {
+  /** Newest first: the first secret seals, every secret is tried when unsealing. Each needs at least 32 characters. */
+  secrets: string[];
+  /** Seconds until the session expires; also the cookie's `Max-Age`. */
+  maxAge: number;
+  /** Default "session". */
+  cookieName?: string;
+  /** Cookie attributes; the defaults are `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. */
+  cookie?: Omit<CookieOptions, "maxAge">;
+}
+
+interface HeadersLike {
+  get(name: string): string | null;
+}
+
+/**
+ * Where to read the `Cookie` header from: a `Request` (or anything with web `Headers`), `Headers`,
+ * a Node / Express / Fastify request, or the header value itself.
+ */
+export type CookieSource =
+  | HeadersLike
+  | { headers: HeadersLike | { cookie?: string | undefined } }
+  | string
+  | null
+  | undefined;
+
+export interface Session<T> {
+  /** The session data, or null when the cookie is missing, tampered with, expired or sealed by an unknown secret. */
+  get(source: CookieSource): Promise<T | null>;
+  /** Seals `data` into a `Set-Cookie` header value. */
+  commit(data: T): Promise<string>;
+  /** A `Set-Cookie` header value that deletes the session cookie. */
+  destroy(): string;
+}
+
+/** Reads and writes a sealed session cookie on web-standard requests and responses. */
+export function createSession<T = unknown>(options: SessionOptions): Session<T> {
+  const { secrets, maxAge, cookieName = "session", cookie } = options;
+  // Built up front so a bad cookie name or attribute throws at startup, not mid-request.
+  const expired = serializeCookie(cookieName, "", { ...cookie, maxAge: 0 });
+
+  return {
+    get: (source) => unseal<T>(parseCookies(cookieHeader(source))[cookieName], { secrets }),
+    commit: async (data) => serializeCookie(cookieName, await seal(data, { secrets, maxAge }), { ...cookie, maxAge }),
+    destroy: () => expired,
+  };
+}
+
+function cookieHeader(source: CookieSource): string | null | undefined {
+  if (!source || typeof source === "string") return source;
+
+  const headers = "headers" in source ? source.headers : source;
+
+  // Check the type: Node's `req.headers` is a plain object, and a client can send a header named "get".
+  if ("get" in headers && typeof headers.get === "function") return headers.get("cookie");
+
+  return (headers as { cookie?: string }).cookie;
+}
