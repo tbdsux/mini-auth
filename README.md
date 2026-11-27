@@ -13,6 +13,8 @@ Small, zero-dependency auth libraries for Node 24+ and edge runtimes.
 | [`mini-passkey`](packages/mini-passkey)             | WebAuthn (passkey) relying-party verification           |
 | [`mini-magic-link`](packages/mini-magic-link)       | Single-use login tokens for magic links and email codes |
 
+[`examples/`](examples) has a small app for each, in Express, Hono, Next.js and TanStack Start.
+
 ## Development
 
 ```sh

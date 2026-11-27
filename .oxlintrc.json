@@ -10,6 +10,8 @@
   "rules": {
     // Sequential awaits here are deliberate: ordered fallbacks and first-match searches.
     "no-await-in-loop": "off",
+    // Stylesheets are imported for their side effect (Next.js loads global CSS this way).
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     // House style: a blank line separates each piece of logic. Control flow and declarations
     // stand apart; consecutive declarations or plain calls stay grouped. `pnpm lint:fix` applies it.
     "@stylistic/padding-line-between-statements": [
@@ -28,5 +30,12 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["dist"]
+  "overrides": [
+    {
+      // Express 5 passes rejected promises from async handlers to its error handler; the rule is for Express 4.
+      "files": ["examples/express-*/**"],
+      "rules": { "oxc/no-async-endpoint-handlers": "off" }
+    }
+  ],
+  "ignorePatterns": ["dist", "routeTree.gen.ts"]
 }

@@ -1,0 +1,39 @@
+# Examples
+
+One small app per library. Each keeps its data in memory and is meant to be read, not deployed.
+
+| Example                                            | Library              | Framework      | Shows                                                                    |
+| -------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------ |
+| [`express-session`](express-session)               | `mini-session`       | Express        | Sealed session cookie: sign in by name, count visits, sign out           |
+| [`express-password`](express-password)             | `mini-password`      | Express        | Email and password sign-up and sign-in, rehashing on sign-in             |
+| [`hono-jwt`](hono-jwt)                             | `mini-jwt`           | Hono           | Issue ES256 tokens, publish a JWKS, verify bearer tokens against it      |
+| [`hono-oidc-provider`](hono-oidc-provider)         | `mini-oidc-provider` | Hono           | An OpenID Connect provider plus a `mini-oauth` client that signs in      |
+| [`nextjs-oauth`](nextjs-oauth)                     | `mini-oauth`         | Next.js        | Sign in with GitHub                                                      |
+| [`nextjs-magic-link`](nextjs-magic-link)           | `mini-magic-link`    | Next.js        | Magic link and email code sign-in; the "email" is printed to the console |
+| [`tanstack-start-passkey`](tanstack-start-passkey) | `mini-passkey`       | TanStack Start | Create a passkey, then sign in with it (usernameless)                    |
+| [`tanstack-start-otp`](tanstack-start-otp)         | `mini-otp`           | TanStack Start | Authenticator app setup with a QR code, TOTP sign-in, recovery codes     |
+
+The apps that sign users in keep them signed in with `mini-session`. The UIs are styled with Tailwind CSS: built by PostCSS in Next.js and by the Vite plugin in TanStack Start, while the Express and Hono pages, plain HTML strings, load Tailwind's in-browser build from a CDN.
+
+Each shortcut a real app must replace (in-memory storage, generated signing keys, the console "email") is marked with a `shortcut:` comment.
+
+## Run one
+
+The examples import the libraries' builds, so install and build once from the repo root:
+
+```sh
+pnpm install
+pnpm build
+```
+
+Then follow the README in the example's folder. Most come down to:
+
+```sh
+cd examples/express-session
+cp .env.example .env
+pnpm dev
+```
+
+Every example serves on http://localhost:3000, so run one at a time.
+
+Every `.env.example` except `hono-jwt`'s has `SESSION_SECRET`. Leaving it empty works, but each start then makes a random secret, which signs everyone out. To keep sessions across restarts, set it to 32 or more characters (`openssl rand -base64 32`). `.env` is gitignored.
