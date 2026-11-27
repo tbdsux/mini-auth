@@ -230,6 +230,21 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/mini-password:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      miniflare:
+        specifier: ^4.20260730.0
+        version: 4.20260730.0
+      tsdown:
+        specifier: ^0.23.7
+        version: 0.23.7(typescript@7.0.2)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   packages/mini-session:
     devDependencies:
       '@types/node':
