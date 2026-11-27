@@ -176,6 +176,18 @@ importers:
         specifier: ^1.94.0
         version: 1.94.0
 
+  packages/mini-jwt:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: ^0.23.7
+        version: 0.23.7(typescript@7.0.2)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   packages/mini-oauth:
     devDependencies:
       '@types/node':
