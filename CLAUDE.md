@@ -1,13 +1,17 @@
-# mini-oauth
+# mini-auth
 
-Zero-dependency OAuth2 / OpenID Connect client for Node 24+ and edge runtimes. Dependencies are dev-only.
+pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes. Each package lives in `packages/<name>`; dependencies are dev-only. Format and lint tooling live at the root; each package has its own `tsconfig.json`, build and tests.
 
-Library code (`src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
+- `packages/mini-oauth`: OAuth2 / OpenID Connect client.
+
+Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 
 ## Commands
 
-- `pnpm check`: format check, lint, typecheck, tests, and the workerd edge test. Run before finishing a change.
-- `pnpm format` and `pnpm lint:fix`: apply formatting and the blank-line rule.
+- `pnpm check` (root): format check, lint, then every package's `check` (typecheck, tests, and for mini-oauth the workerd edge test). Run before finishing a change.
+- `pnpm format` and `pnpm lint:fix` (root): apply formatting and the blank-line rule.
+- `pnpm --filter <name> <script>`: run one package's script, e.g. `pnpm --filter mini-oauth test`.
+- Release: push a `<package>@<version>` tag, e.g. `mini-oauth@0.2.0`.
 
 ## Code style
 
