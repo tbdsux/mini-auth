@@ -3,6 +3,7 @@
 pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes. Each package lives in `packages/<name>`; dependencies are dev-only. Format and lint tooling live at the root; each package has its own `tsconfig.json`, build and tests.
 
 - `packages/mini-oauth`: OAuth2 / OpenID Connect client.
+- `packages/mini-otp`: HOTP / TOTP one-time passwords and recovery codes.
 
 Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 
