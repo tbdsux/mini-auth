@@ -11,6 +11,8 @@ pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge run
 - `packages/mini-magic-link`: single-use, expiring login tokens for magic links and email codes.
 - `packages/mini-oidc-provider`: OpenID Connect provider (authorization server).
 
+`examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start). They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
+
 Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 
 ## Commands
