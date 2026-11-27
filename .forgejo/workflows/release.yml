@@ -2,7 +2,8 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # One tag per package release: <package>@<version>, e.g. mini-oauth@0.2.0.
+    tags: ["*@*"]
 
 jobs:
   stage:
@@ -18,5 +19,5 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       # Stage-only token: this uploads the version, a maintainer approves it with 2FA.
-      # prepublishOnly runs pnpm check and pnpm build first. --no-git-checks: a tag checkout is a detached HEAD, not main.
-      - run: pnpm stage publish --access public --no-git-checks
+      # prepublishOnly runs the workspace pnpm check and pnpm build first. --no-git-checks: a tag checkout is a detached HEAD, not main.
+      - run: cd "packages/${GITHUB_REF_NAME%@*}" && pnpm stage publish --access public --no-git-checks
