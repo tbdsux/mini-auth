@@ -6,6 +6,7 @@ pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge run
 - `packages/mini-otp`: HOTP / TOTP one-time passwords and recovery codes.
 - `packages/mini-passkey`: WebAuthn (passkey) relying-party verification.
 - `packages/mini-jwt`: JWT sign / verify and remote JWKS.
+- `packages/mini-session`: stateless encrypted session cookies.
 
 Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 
