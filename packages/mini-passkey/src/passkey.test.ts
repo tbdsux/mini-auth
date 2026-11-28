@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { decodeCbor } from "./cbor.ts";
 import {
   authenticationOptions,
   type AuthenticationResponse,
@@ -83,6 +84,10 @@ interface Overrides {
   flags?: number;
   counter?: number;
   fmt?: string;
+  /** Credential id written into authData instead of the device's. */
+  rawId?: Uint8Array;
+  /** Bytes appended after the COSE public key. */
+  trailing?: number[];
 }
 
 const clientData = (type: string, challenge: string, o: Overrides) =>
@@ -149,8 +154,15 @@ async function authenticator(alg: Alg) {
     id,
 
     async create(challenge: string, o: Overrides = {}): Promise<RegistrationResponse> {
-      const length = Buffer.from([0, rawId.length]);
-      const attested = Buffer.concat([new Uint8Array(16), length, rawId, cbor(new Map(cose))]);
+      const credentialId = o.rawId ?? rawId;
+      const length = Buffer.from([credentialId.length >> 8, credentialId.length & 0xff]);
+      const attested = Buffer.concat([
+        new Uint8Array(16),
+        length,
+        credentialId,
+        cbor(new Map(cose)),
+        Buffer.from(o.trailing ?? []),
+      ]);
       const attestationObject = cbor({
         fmt: o.fmt ?? "none",
         attStmt: {},
@@ -263,6 +275,9 @@ describe("verifyRegistration rejects", () => {
     ["a missing UV flag when required", { flags: 0x41 }, /user not verified/],
     ["a get() response", { type: "webauthn.get" }, /type is not webauthn.create/],
     ["attestation formats other than none", { fmt: "packed" }, /unsupported attestation format "packed"/],
+    ["an empty credential id", { rawId: new Uint8Array() }, /credential id length/],
+    ["a credential id over 1023 bytes", { rawId: new Uint8Array(1024) }, /credential id length/],
+    ["bytes after the public key without the ED flag", { trailing: [0] }, /after the public key/],
   ] as [string, Overrides, RegExp, object?][]) {
     test(name, async () => {
       const device = await authenticator(-7);
@@ -279,6 +294,11 @@ describe("verifyRegistration rejects", () => {
     const response = await device.create(challenge, { flags: 0x41 });
 
     await verifyRegistration(response, { ...expected, requireUserVerification: false });
+  });
+
+  test("CBOR maps with a duplicate key", () => {
+    // {1: 1, 1: 2}
+    assert.throws(() => decodeCbor(new Uint8Array([0xa2, 0x01, 0x01, 0x01, 0x02]), 0), /duplicate map key/);
   });
 
   test("a mismatched credential id", async () => {
