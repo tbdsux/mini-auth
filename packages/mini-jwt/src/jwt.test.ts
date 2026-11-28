@@ -101,6 +101,7 @@ test("rejects tokens that fail any check", async () => {
     ["missing audience", valid, { audience: "app" }],
     ["garbage", "not.a.jwt"],
     ["two segments", "a.b"],
+    ["padded signature", `${valid}=`],
   ];
 
   for (const [name, jwt, extra] of cases) {
@@ -108,6 +109,7 @@ test("rejects tokens that fail any check", async () => {
   }
 
   await assert.rejects(verify(valid, { algorithms: ["RS256"] }), TypeError, "no key");
+  await assert.rejects(verify(valid, { ...opts, clockTolerance: Number.NaN }), TypeError, "NaN tolerance");
 
   const ok = await token({ iss: "https://b.test", aud: ["x", "app"], exp: now() - 5, nbf: now() + 5, iat: now() + 5 });
 
@@ -173,6 +175,38 @@ test("createRemoteJwks caches keys and refetches on an unknown kid at most once 
   assert.equal(requests, 2);
 });
 
+test("createRemoteJwks keeps the cached keys while a refresh is in flight and after it fails", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+
+  const key = await keyPair("ES256");
+  const token = await sign({ sub: "1" }, key.privateKey, { alg: "ES256", kid: "1" });
+  let release: (() => void) | undefined;
+  let calls = 0;
+
+  const jwks = createRemoteJwks("https://keys.test/jwks", {
+    fetch: async () => {
+      if (calls++ === 0) return Response.json({ keys: [{ ...key.publicKey, kid: "1" }] });
+
+      // An outage: the refresh hangs, then fails.
+      await new Promise<void>((resolve) => (release = resolve));
+
+      return new Response("down", { status: 503 });
+    },
+  });
+  const options = { jwks, algorithms: ["ES256"] as Alg[] };
+
+  await verify(token, options);
+  t.mock.timers.tick(61_000);
+
+  const unknown = verify(await sign({}, key.privateKey, { alg: "ES256", kid: "2" }), options);
+
+  // While the refresh hangs, a token the cached keys verify still passes.
+  assert.equal((await verify(token, options)).sub, "1");
+  release?.();
+  await assert.rejects(unknown, /No JWKS/);
+  assert.equal((await verify(token, options)).sub, "1", "a failed refresh keeps the keys");
+});
+
 test("createRemoteJwks refuses redirects, plain http and missing key sets", async () => {
   const seen: (RequestInit | undefined)[] = [];
 
@@ -192,5 +226,6 @@ test("createRemoteJwks refuses redirects, plain http and missing key sets", asyn
   redirect = false;
 
   assert.throws(() => createRemoteJwks("http://keys.example.com/jwks"), /must use https/);
+  assert.throws(() => createRemoteJwks("ftp://localhost/jwks"), /must use https/);
   await assert.rejects(createRemoteJwks(url, { fetch: async () => new Response("{}") })(false), /No JWKS/);
 });

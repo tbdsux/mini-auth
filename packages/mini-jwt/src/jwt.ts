@@ -129,7 +129,12 @@ export async function verify<T extends JwtPayload = JwtPayload>(token: string, o
     const matching = (keys: Jwk[]) =>
       keys.filter(
         (k) =>
-          k.use !== "enc" && (!header.kid || k.kid === header.kid) && (!k.alg || algorithmFor(k.alg) === algorithm),
+          typeof k === "object" &&
+          k !== null &&
+          k.use !== "enc" &&
+          (k.key_ops === undefined || (Array.isArray(k.key_ops) && k.key_ops.includes("verify"))) &&
+          (!header.kid || k.kid === header.kid) &&
+          (!k.alg || algorithmFor(k.alg) === algorithm),
       );
     const cached = await getKeys(false);
 
@@ -145,6 +150,10 @@ export async function verify<T extends JwtPayload = JwtPayload>(token: string, o
 
   const now = (options.now?.getTime() ?? Date.now()) / 1000;
   const tolerance = options.clockTolerance ?? 0;
+
+  // NaN would make every time check pass.
+  if (!(tolerance >= 0 && Number.isFinite(tolerance)))
+    throw new TypeError("clockTolerance must be a non-negative number");
 
   for (const name of ["exp", "nbf", "iat"]) {
     if (claims[name] !== undefined && typeof claims[name] !== "number") fail(`${name} is not a number`);
@@ -175,6 +184,8 @@ export async function sign(payload: JwtPayload, key: JwtKey, options: SignOption
   const algorithm = algorithmFor(alg);
 
   if (!algorithm) throw new TypeError(`Unsupported alg ${alg}`);
+
+  if (expiresIn !== undefined && !Number.isFinite(expiresIn)) throw new TypeError("expiresIn must be a number");
 
   const header: JwtHeader = kid === undefined ? { alg, typ: "JWT" } : { alg, typ: "JWT", kid };
   const claims = expiresIn === undefined ? payload : { ...payload, exp: Math.floor(Date.now() / 1000) + expiresIn };
@@ -258,6 +269,9 @@ function encodeBase64Url(bytes: Uint8Array): string {
 }
 
 function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
+  // atob also takes "+", "/", "=" and whitespace, which would let one token be written several ways.
+  if (!/^[\w-]*$/.test(value)) fail("token is malformed");
+
   try {
     return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   } catch {
