@@ -28,7 +28,7 @@ response.headers.append("Set-Cookie", session.destroy());
 
 `get` takes a `Request`, `Headers`, a Node, Express or Fastify request, or the `Cookie` header itself. `commit` takes anything `JSON.stringify` can hold; to extend a session, commit it again.
 
-Options: `secrets` and `maxAge` (required), `cookieName` (default `"session"`) and `cookie`, the attributes from [Cookies](#cookies) (`domain`, `path`, `httpOnly`, `secure`, `sameSite`). A bad cookie name or attribute throws when the session is created.
+Options: `secrets` and `maxAge` (required), `cookieName` (default `"session"`) and `cookie`, the attributes from [Cookies](#cookies) (`domain`, `path`, `httpOnly`, `secure`, `sameSite`). A bad cookie name or attribute, invalid `secrets`, or a `maxAge` that isn't a positive integer throws when the session is created, not mid-request.
 
 ## Frameworks
 
@@ -153,7 +153,7 @@ export default {
 
 ## Low-level API
 
-`seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover:
+`seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover:
 
 ```ts
 import { parseCookies, seal, serializeCookie, unseal } from "mini-session";
@@ -178,7 +178,7 @@ Removing a secret is also the only way to revoke tokens before they expire: bein
 
 ## Cookies
 
-`serializeCookie(name, value, options)` builds a `Set-Cookie` value with secure defaults: `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. Pass `maxAge` (seconds) for a persistent cookie; without it the cookie ends with the browser session. Override with `httpOnly`, `secure`, `sameSite`, `path` and `domain`. The value is URI-encoded, and names or attributes that could inject header text throw.
+`serializeCookie(name, value, options)` builds a `Set-Cookie` value with secure defaults: `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. Pass `maxAge` (seconds) for a persistent cookie; without it the cookie ends with the browser session. Override with `httpOnly`, `secure`, `sameSite`, `path` and `domain`. The value is URI-encoded, and names or attributes that could inject header text throw. `sameSite` must be `"Strict"`, `"Lax"` or `"None"`, and `"None"` throws without `secure` (browsers drop such cookies).
 
 `parseCookies(header)` turns a `Cookie` header (or `null`) into an object of decoded values. When a name repeats, the first one wins.
 

@@ -1,5 +1,5 @@
 import { serializeCookie } from "./cookie.ts";
-import type { SessionOptions } from "./create-session.ts";
+import { checkSessionOptions, type SessionOptions } from "./create-session.ts";
 import { seal, unseal } from "./session.ts";
 
 /** The part of Next.js's `cookies()` store this adapter uses, typed structurally so `next` is not a dependency. */
@@ -40,6 +40,7 @@ export function nextSession<T = unknown>(options: NextSessionOptions): NextSessi
 
   // Next.js does not validate cookie names or attributes, so check them here, at startup.
   serializeCookie(cookieName, "", cookie);
+  checkSessionOptions(options);
 
   const attributes = { domain, path, httpOnly, secure, sameSite: sameSite.toLowerCase() as "strict" | "lax" | "none" };
 

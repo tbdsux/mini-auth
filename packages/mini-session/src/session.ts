@@ -62,7 +62,8 @@ export async function unseal<T = unknown>(
       );
       const { d, e } = JSON.parse(new TextDecoder().decode(plaintext));
 
-      return typeof e === "number" && Date.now() < e ? d : null;
+      // `seal(undefined)` stores no `d`: return null, as the type promises.
+      return typeof e === "number" && Date.now() < e ? (d ?? null) : null;
     }
   } catch {
     // Bad base64, a failed auth tag or bad JSON: treat as tampered.
@@ -71,7 +72,7 @@ export async function unseal<T = unknown>(
   return null;
 }
 
-function checkSecrets(secrets: string[]): void {
+export function checkSecrets(secrets: string[]): void {
   if (!secrets.length || secrets.some((secret) => typeof secret !== "string" || secret.length < 32)) {
     throw new Error("secrets must be a non-empty array of strings with at least 32 characters each");
   }
@@ -88,7 +89,8 @@ async function deriveKey(secret: string): Promise<{ kid: string; key: CryptoKey 
 }
 
 function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
+  // Not `fromCharCode(...bytes)`: spreading a large payload overflows the call stack.
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");

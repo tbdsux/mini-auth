@@ -24,6 +24,11 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
 
   if (maxAge !== undefined && !Number.isInteger(maxAge)) throw new Error("maxAge must be an integer number of seconds");
 
+  if (!["Strict", "Lax", "None"].includes(sameSite)) throw new Error(`Invalid SameSite: ${sameSite}`);
+
+  // Browsers drop a SameSite=None cookie that is not Secure.
+  if (sameSite === "None" && !secure) throw new Error("SameSite=None needs secure");
+
   for (const attribute of [domain, path]) {
     if (attribute !== undefined && !ATTRIBUTE.test(attribute))
       throw new Error(`Invalid cookie attribute: ${attribute}`);
