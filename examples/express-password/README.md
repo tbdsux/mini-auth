@@ -1,6 +1,6 @@
 # express-password
 
-[mini-password](../../packages/mini-password) in an Express app: email and password sign-up and sign-in. [mini-session](../../packages/mini-session) keeps you signed in.
+[@tbdhdev/auth-password](../../packages/password) in an Express app: email and password sign-up and sign-in. [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
 
 ## Run
 

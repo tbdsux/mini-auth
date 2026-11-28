@@ -6,7 +6,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "mini-otp + TanStack Start" },
+      { title: "@tbdhdev/auth-otp + TanStack Start" },
     ],
     links: [{ rel: "stylesheet", href: css }],
   }),
@@ -21,7 +21,7 @@ function Root() {
       </head>
       <body>
         <main>
-          <h1>mini-otp</h1>
+          <h1>@tbdhdev/auth-otp</h1>
           <Outlet />
         </main>
         <Scripts />

@@ -178,15 +178,15 @@ importers:
 
   examples/express-password:
     dependencies:
+      '@tbdhdev/auth-password':
+        specifier: workspace:*
+        version: link:../../packages/password
+      '@tbdhdev/auth-session':
+        specifier: workspace:*
+        version: link:../../packages/session
       express:
         specifier: ^5.3.0
         version: 5.3.0(supports-color@10.2.2)
-      mini-password:
-        specifier: workspace:*
-        version: link:../../packages/mini-password
-      mini-session:
-        specifier: workspace:*
-        version: link:../../packages/mini-session
     devDependencies:
       '@types/express':
         specifier: ^5.0.6
@@ -200,12 +200,12 @@ importers:
 
   examples/express-session:
     dependencies:
+      '@tbdhdev/auth-session':
+        specifier: workspace:*
+        version: link:../../packages/session
       express:
         specifier: ^5.3.0
         version: 5.3.0(supports-color@10.2.2)
-      mini-session:
-        specifier: workspace:*
-        version: link:../../packages/mini-session
     devDependencies:
       '@types/express':
         specifier: ^5.0.6
@@ -222,12 +222,12 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.22)
+      '@tbdhdev/auth-jwt':
+        specifier: workspace:*
+        version: link:../../packages/jwt
       hono:
         specifier: ^4.13.0
         version: 4.13.22
-      mini-jwt:
-        specifier: workspace:*
-        version: link:../../packages/mini-jwt
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
@@ -241,18 +241,18 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.22)
+      '@tbdhdev/auth-oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
+      '@tbdhdev/auth-oidc-provider':
+        specifier: workspace:*
+        version: link:../../packages/oidc-provider
+      '@tbdhdev/auth-session':
+        specifier: workspace:*
+        version: link:../../packages/session
       hono:
         specifier: ^4.13.0
         version: 4.13.22
-      mini-oauth:
-        specifier: workspace:*
-        version: link:../../packages/mini-oauth
-      mini-oidc-provider:
-        specifier: workspace:*
-        version: link:../../packages/mini-oidc-provider
-      mini-session:
-        specifier: workspace:*
-        version: link:../../packages/mini-session
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
@@ -263,12 +263,12 @@ importers:
 
   examples/nextjs-magic-link:
     dependencies:
-      mini-magic-link:
+      '@tbdhdev/auth-magic-link':
         specifier: workspace:*
-        version: link:../../packages/mini-magic-link
-      mini-session:
+        version: link:../../packages/magic-link
+      '@tbdhdev/auth-session':
         specifier: workspace:*
-        version: link:../../packages/mini-session
+        version: link:../../packages/session
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -300,12 +300,12 @@ importers:
 
   examples/nextjs-oauth:
     dependencies:
-      mini-oauth:
+      '@tbdhdev/auth-oauth':
         specifier: workspace:*
-        version: link:../../packages/mini-oauth
-      mini-session:
+        version: link:../../packages/oauth
+      '@tbdhdev/auth-session':
         specifier: workspace:*
-        version: link:../../packages/mini-session
+        version: link:../../packages/session
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.13(supports-color@10.2.2))(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -343,15 +343,15 @@ importers:
       '@tanstack/react-start':
         specifier: ^1.169.7
         version: 1.169.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.3)(supports-color@10.2.2)(vite@8.4.0(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
-      mini-otp:
+      '@tbdhdev/auth-otp':
         specifier: workspace:*
-        version: link:../../packages/mini-otp
-      mini-password:
+        version: link:../../packages/otp
+      '@tbdhdev/auth-password':
         specifier: workspace:*
-        version: link:../../packages/mini-password
-      mini-session:
+        version: link:../../packages/password
+      '@tbdhdev/auth-session':
         specifier: workspace:*
-        version: link:../../packages/mini-session
+        version: link:../../packages/session
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -398,12 +398,12 @@ importers:
       '@tanstack/react-start':
         specifier: ^1.169.7
         version: 1.169.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.3.3)(supports-color@10.2.2)(vite@8.4.0(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
-      mini-passkey:
+      '@tbdhdev/auth-passkey':
         specifier: workspace:*
-        version: link:../../packages/mini-passkey
-      mini-session:
+        version: link:../../packages/passkey
+      '@tbdhdev/auth-session':
         specifier: workspace:*
-        version: link:../../packages/mini-session
+        version: link:../../packages/session
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -436,8 +436,20 @@ importers:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  packages/mini-jwt:
+  packages/core:
     devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/jwt:
+    devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -448,8 +460,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-magic-link:
+  packages/magic-link:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -460,8 +475,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-oauth:
+  packages/oauth:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -478,8 +496,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-oidc-provider:
+  packages/oidc-provider:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -490,8 +511,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-otp:
+  packages/otp:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -502,8 +526,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-passkey:
+  packages/passkey:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -514,8 +541,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-password:
+  packages/password:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -529,8 +559,11 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/mini-session:
+  packages/session:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

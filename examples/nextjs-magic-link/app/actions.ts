@@ -1,6 +1,6 @@
 "use server";
 
-import { buildLink, createCode, createToken, verifyCode, verifyToken } from "mini-magic-link";
+import { buildLink, createCode, createToken, verifyCode, verifyToken } from "@tbdhdev/auth-magic-link";
 import { redirect } from "next/navigation";
 import { APP_URL, clearSession, logins, setSession } from "../lib/auth";
 

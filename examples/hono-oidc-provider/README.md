@@ -1,6 +1,6 @@
 # hono-oidc-provider
 
-[mini-oidc-provider](../../packages/mini-oidc-provider) in a Hono app: your own OpenID Connect provider ("Sign in with Acme"). The same app includes a demo client, built with [mini-oauth](../../packages/mini-oauth), that signs in against it, so the whole flow runs in one process.
+[@tbdhdev/auth-oidc-provider](../../packages/oidc-provider) in a Hono app: your own OpenID Connect provider ("Sign in with Acme"). The same app includes a demo client, built with [@tbdhdev/auth-oauth](../../packages/oauth), that signs in against it, so the whole flow runs in one process.
 
 ## Run
 

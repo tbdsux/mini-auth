@@ -1,6 +1,6 @@
 # express-session
 
-[mini-session](../../packages/mini-session) in an Express app: sign in with a name, count visits, sign out. The whole session lives in an encrypted cookie, with no session store.
+[@tbdhdev/auth-session](../../packages/session) in an Express app: sign in with a name, count visits, sign out. The whole session lives in an encrypted cookie, with no session store.
 
 ## Run
 

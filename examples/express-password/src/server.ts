@@ -1,6 +1,6 @@
 import express from "express";
-import { hash, needsRehash, verify } from "mini-password";
-import { createSession } from "mini-session";
+import { hash, needsRehash, verify } from "@tbdhdev/auth-password";
+import { createSession } from "@tbdhdev/auth-session";
 
 // shortcut: in-memory users are lost on restart; use a database.
 const users = new Map<string, { passwordHash: string }>();
@@ -100,12 +100,12 @@ function page(body: string) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mini-password + Express</title>
+  <title>@tbdhdev/auth-password + Express</title>
   <!-- shortcut: Tailwind's in-browser build, fine for a demo; build the CSS with the Tailwind CLI in production. -->
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
   <style type="text/tailwindcss">${styles}</style>
 </head>
-<body><main><h1>mini-password</h1>${body}</main></body>
+<body><main><h1>@tbdhdev/auth-password</h1>${body}</main></body>
 </html>`;
 }
 

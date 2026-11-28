@@ -2,7 +2,7 @@ name: release
 
 on:
   push:
-    # One tag per package release: <package>@<version>, e.g. mini-oauth@0.2.0.
+    # One tag per package release: <folder>@<version>, e.g. oauth@0.2.0 publishes packages/oauth.
     tags: ["*@*"]
 
 jobs:

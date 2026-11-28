@@ -1,6 +1,6 @@
 # hono-jwt
 
-[mini-jwt](../../packages/mini-jwt) in a Hono API: issue ES256 tokens, publish the public key as a JWKS, and verify bearer tokens against it. There is no UI.
+[@tbdhdev/auth-jwt](../../packages/jwt) in a Hono API: issue ES256 tokens, publish the public key as a JWKS, and verify bearer tokens against it. There is no UI.
 
 ## Run
 

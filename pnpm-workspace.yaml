@@ -2,6 +2,9 @@ packages:
   - packages/*
   - examples/*
 
+# A plain version range (not just `workspace:*`) resolves to the local package when its version matches.
+linkWorkspacePackages: true
+
 # workerd (via miniflare, for edge tests) works without its postinstall script, so it is not allowed to run.
 allowBuilds:
   workerd: false

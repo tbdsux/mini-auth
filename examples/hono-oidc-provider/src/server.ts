@@ -1,13 +1,13 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { OAuth2Client, OAuth2Error } from "mini-oauth";
-import { type AuthorizationCode, type Grant, OidcProvider } from "mini-oidc-provider";
-import { createSession } from "mini-session";
+import { OAuth2Client, OAuth2Error } from "@tbdhdev/auth-oauth";
+import { type AuthorizationCode, type Grant, OidcProvider } from "@tbdhdev/auth-oidc-provider";
+import { createSession } from "@tbdhdev/auth-session";
 
 const ORIGIN = "http://localhost:3000";
 const ISSUER = `${ORIGIN}/oidc`;
 
-// shortcut: hard-coded demo users with no password; plug in your real login (e.g. mini-password) here.
+// shortcut: hard-coded demo users with no password; plug in your real login (e.g. @tbdhdev/auth-password) here.
 const users: Record<string, { name: string; email: string }> = {
   alice: { name: "Alice", email: "alice@example.com" },
   bob: { name: "Bob", email: "bob@example.com" },
@@ -98,11 +98,13 @@ app.post("/login", async (c) => {
   return c.redirect(next?.origin === ORIGIN ? next.href : "/", 303);
 });
 
-// A relying party, as a separate app would be: signs in against the provider above with mini-oauth.
+// A relying party, as a separate app would be: signs in against the provider above with @tbdhdev/auth-oauth.
 const demo = new OAuth2Client({ issuer: ISSUER, clientId: "demo", clientSecret: "demo-secret" });
 const redirectUri = `${ORIGIN}/demo/callback`;
 
-app.get("/", (c) => c.html(page(`<p><a href="/demo">Sign in to the demo app with mini-oidc-provider</a></p>`)));
+app.get("/", (c) =>
+  c.html(page(`<p><a href="/demo">Sign in to the demo app with @tbdhdev/auth-oidc-provider</a></p>`)),
+);
 
 app.get("/demo", async (c) => {
   const { url, state, codeVerifier, nonce } = await demo.authorize({
@@ -149,12 +151,12 @@ function page(body: string) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mini-oidc-provider + Hono</title>
+  <title>@tbdhdev/auth-oidc-provider + Hono</title>
   <!-- shortcut: Tailwind's in-browser build, fine for a demo; build the CSS with the Tailwind CLI in production. -->
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
   <style type="text/tailwindcss">${styles}</style>
 </head>
-<body><main><h1>mini-oidc-provider</h1>${body}</main></body>
+<body><main><h1>@tbdhdev/auth-oidc-provider</h1>${body}</main></body>
 </html>`;
 }
 

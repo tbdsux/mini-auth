@@ -1,6 +1,6 @@
 # nextjs-magic-link
 
-[mini-magic-link](../../packages/mini-magic-link) in a Next.js app: passwordless sign-in with an emailed link or a 6-digit code. [mini-session](../../packages/mini-session) keeps you signed in.
+[@tbdhdev/auth-magic-link](../../packages/magic-link) in a Next.js app: passwordless sign-in with an emailed link or a 6-digit code. [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
 
 ## Run
 

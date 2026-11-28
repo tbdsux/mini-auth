@@ -1,5 +1,5 @@
 import express from "express";
-import { createSession } from "mini-session";
+import { createSession } from "@tbdhdev/auth-session";
 
 interface Session {
   name: string;
@@ -63,12 +63,12 @@ function page(body: string) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mini-session + Express</title>
+  <title>@tbdhdev/auth-session + Express</title>
   <!-- shortcut: Tailwind's in-browser build, fine for a demo; build the CSS with the Tailwind CLI in production. -->
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
   <style type="text/tailwindcss">${styles}</style>
 </head>
-<body><main><h1>mini-session</h1>${body}</main></body>
+<body><main><h1>@tbdhdev/auth-session</h1>${body}</main></body>
 </html>`;
 }
 

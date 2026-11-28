@@ -9,8 +9,8 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "mini-magic-link": "workspace:*",
-    "mini-session": "workspace:*",
+    "@tbdhdev/auth-magic-link": "workspace:*",
+    "@tbdhdev/auth-session": "workspace:*",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

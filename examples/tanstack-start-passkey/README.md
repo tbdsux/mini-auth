@@ -1,6 +1,6 @@
 # tanstack-start-passkey
 
-[mini-passkey](../../packages/mini-passkey) in a TanStack Start app: create a passkey, then sign in with it, without a username. [mini-session](../../packages/mini-session) keeps you signed in.
+[@tbdhdev/auth-passkey](../../packages/passkey) in a TanStack Start app: create a passkey, then sign in with it, without a username. [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
 
 ## Run
 
