@@ -19,7 +19,12 @@ export async function GET(request: Request) {
     return response;
   } catch (error) {
     // Denied consent, a bad state or a failed exchange.
-    if (error instanceof OAuth2Error) return new Response(`Sign-in failed: ${error.code}`, { status: 400 });
+    if (error instanceof OAuth2Error) {
+      return new Response(`Sign-in failed: ${error.code}`, {
+        status: 400,
+        headers: { "set-cookie": oauthChecks.destroy() },
+      });
+    }
 
     throw error;
   }

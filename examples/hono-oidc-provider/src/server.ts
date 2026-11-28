@@ -88,14 +88,14 @@ app.get("/login", (c) => {
 app.post("/login", async (c) => {
   const form = await c.req.formData();
   const sub = String(form.get("sub"));
-  const next = new URL(String(form.get("next") ?? "/"), ORIGIN);
+  const next = URL.parse(String(form.get("next") ?? "/"), ORIGIN);
 
   if (!users[sub]) return c.text("Unknown user", 400);
 
   c.header("set-cookie", await idp.commit({ sub, authTime: Math.floor(Date.now() / 1000) }));
 
   // Only return to this server, never to a URL an attacker put in `next`.
-  return c.redirect(next.origin === ORIGIN ? next.href : "/", 303);
+  return c.redirect(next?.origin === ORIGIN ? next.href : "/", 303);
 });
 
 // A relying party, as a separate app would be: signs in against the provider above with mini-oauth.

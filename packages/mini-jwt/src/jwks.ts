@@ -14,12 +14,13 @@ const COOLDOWN_MS = 60_000;
 export function createRemoteJwks(url: string | URL, options: RemoteJwksOptions = {}): JwksSource {
   const { protocol, hostname } = new URL(url);
 
-  if (protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+  if (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname))) {
     throw new Error(`${String(url)} must use https`);
   }
 
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init));
   let keys: Promise<Jwk[]> | undefined;
+  let refreshing: Promise<Jwk[]> | undefined;
   let fetchedAt = 0;
 
   const load = async (): Promise<Jwk[]> => {
@@ -41,14 +42,27 @@ export function createRemoteJwks(url: string | URL, options: RemoteJwksOptions =
   };
 
   return (refresh) => {
-    if (!keys || (refresh && Date.now() - fetchedAt > COOLDOWN_MS)) {
+    if (!keys) {
       fetchedAt = Date.now();
       keys = load().catch((error: unknown) => {
         keys = undefined;
         throw error;
       });
+    } else if (refresh && Date.now() - fetchedAt > COOLDOWN_MS) {
+      // Only a success replaces the keys: callers that don't need fresh ones keep them while this is in flight,
+      // and a failure (say, an IdP outage) leaves them in place until the cooldown ends.
+      fetchedAt = Date.now();
+      refreshing = load()
+        .then((fresh) => {
+          keys = Promise.resolve(fresh);
+
+          return fresh;
+        })
+        .finally(() => {
+          refreshing = undefined;
+        });
     }
 
-    return keys;
+    return (refresh && refreshing) || keys;
   };
 }

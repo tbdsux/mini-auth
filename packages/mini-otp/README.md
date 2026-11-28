@@ -28,11 +28,11 @@ Most authenticator apps support only the defaults (SHA-1, 6 digits, 30 seconds);
 - `base32Encode(bytes): string` and `base32Decode(string): Uint8Array`: RFC 4648, no padding on output. Decoding is case-insensitive, ignores trailing `=` and throws on other characters.
 - `hotp(secret, counter, { algorithm, digits })`: the HOTP code for `counter`.
 - `totp(secret, { algorithm, digits, period, time })`: the TOTP code for `time` (milliseconds, default `Date.now()`).
-- `verifyTotp(code, secret, { window, algorithm, digits, period, time })`: compares `code` in constant time against the current step and `window` (default 1) steps either side. Returns the matched time step, or `null`. Reject any step not greater than the last one you accepted, to stop replays.
+- `verifyTotp(code, secret, { window, algorithm, digits, period, time })`: compares `code` in constant time against the current step and `window` (default 1, a non-negative integer) steps either side. Returns the matched time step, or `null`. Reject any step not greater than the last one you accepted, to stop replays.
 - `otpauthUri({ secret, issuer, account, algorithm, digits, period })`: an `otpauth://totp/Issuer:account?...` URI for a QR code.
 - `generateRecoveryCodes(count = 10): string[]`: random codes like `7k2mq-x9d4f` (50 bits each, no `i`, `l`, `o` or `u`).
 
-Options: `algorithm` is `"SHA-1"` (default), `"SHA-256"` or `"SHA-512"`; `digits` defaults to 6; `period` defaults to 30 seconds.
+Options: `algorithm` is `"SHA-1"` (default), `"SHA-256"` or `"SHA-512"`; `digits` defaults to 6 and must be an integer from 6 to 10 (RFC 4226), or it throws; `period` defaults to 30 seconds and must be a positive number, or it throws.
 
 ## Storing secrets and recovery codes
 

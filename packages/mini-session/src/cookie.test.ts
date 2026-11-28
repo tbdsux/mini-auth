@@ -27,6 +27,8 @@ test("serializeCookie rejects header injection", () => {
   assert.throws(() => serializeCookie("sid", "x", { path: "/; Domain=evil.com" }), /attribute/);
   assert.throws(() => serializeCookie("sid", "x", { domain: "a\r\nSet-Cookie: x" }), /attribute/);
   assert.throws(() => serializeCookie("sid", "x", { maxAge: 1.5 }), /maxAge/);
+  assert.throws(() => serializeCookie("sid", "x", { sameSite: "Lax; Domain=evil.com" as "Lax" }), /SameSite/);
+  assert.throws(() => serializeCookie("sid", "x", { sameSite: "None", secure: false }), /secure/);
 });
 
 test("parseCookies reads a Cookie header", () => {

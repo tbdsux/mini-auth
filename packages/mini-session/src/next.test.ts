@@ -86,3 +86,14 @@ test("cookieName and cookie options are passed through", async () => {
 
   assert.throws(() => nextSession({ secrets, maxAge: 60, cookieName: "a;b", cookies }), /name/);
 });
+
+test("bad config throws at creation", () => {
+  const { cookies } = fakeCookies();
+
+  assert.throws(() => nextSession({ secrets: ["short"], maxAge: 60, cookies }), /secrets/);
+  assert.throws(() => nextSession({ secrets, maxAge: 1.5, cookies }), /maxAge/);
+  assert.throws(
+    () => nextSession({ secrets, maxAge: 60, cookies, cookie: { sameSite: "None", secure: false } }),
+    /secure/,
+  );
+});

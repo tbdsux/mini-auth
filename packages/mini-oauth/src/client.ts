@@ -94,6 +94,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   #clientSecret: OAuth2ClientOptions["clientSecret"];
   #metadata: Promise<ServerMetadata> | undefined;
   #jwks: Promise<Jwk[]> | undefined;
+  #jwksRefreshing: Promise<Jwk[]> | undefined;
   #jwksFetchedAt = 0;
 
   constructor({ clientSecret, ...options }: OAuth2ClientOptions) {
@@ -285,15 +286,28 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
 
   #keys(refresh: boolean): Promise<Jwk[]> {
     // An unknown kid refetches at most once a minute, so forged tokens can't flood the JWKS endpoint.
-    if (!this.#jwks || (refresh && Date.now() - this.#jwksFetchedAt > JWKS_COOLDOWN_MS)) {
+    if (!this.#jwks) {
       this.#jwksFetchedAt = Date.now();
       this.#jwks = this.#fetchKeys().catch((error: unknown) => {
         this.#jwks = undefined;
         throw error;
       });
+    } else if (refresh && Date.now() - this.#jwksFetchedAt > JWKS_COOLDOWN_MS) {
+      // Only a success replaces the keys: callers that don't need fresh ones keep them while this is in flight,
+      // and a failure (say, an IdP outage) leaves them in place until the cooldown ends.
+      this.#jwksFetchedAt = Date.now();
+      this.#jwksRefreshing = this.#fetchKeys()
+        .then((fresh) => {
+          this.#jwks = Promise.resolve(fresh);
+
+          return fresh;
+        })
+        .finally(() => {
+          this.#jwksRefreshing = undefined;
+        });
     }
 
-    return this.#jwks;
+    return (refresh && this.#jwksRefreshing) || this.#jwks;
   }
 
   async #fetchKeys(): Promise<Jwk[]> {
@@ -371,7 +385,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
 async function fetchNoRedirect(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
   const { protocol, hostname } = new URL(url);
 
-  if (protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname)) {
+  if (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname))) {
     throw new Error(`${url} must use https`);
   }
 

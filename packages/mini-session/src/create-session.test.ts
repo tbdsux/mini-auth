@@ -80,6 +80,8 @@ test("cookieName and cookie options apply to commit, get and destroy", async () 
 test("bad config throws at creation", () => {
   assert.throws(() => createSession({ secrets, maxAge: 60, cookieName: "a b" }), /name/);
   assert.throws(() => createSession({ secrets, maxAge: 60, cookie: { path: "/;x" } }), /attribute/);
+  assert.throws(() => createSession({ secrets, maxAge: 1.5 }), /maxAge/);
+  assert.throws(() => createSession({ secrets: ["short"], maxAge: 60 }), /secrets/);
 });
 
 test("works in a Hono app", async () => {

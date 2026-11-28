@@ -14,6 +14,8 @@ jobs:
       - uses: https://github.com/pnpm/setup@v3
         with:
           require-lockfile: true
+      # Fail fast when the tag and package.json disagree, instead of publishing the package.json version.
+      - run: test "$(node -p "require('./packages/${GITHUB_REF_NAME%@*}/package.json').version")" = "${GITHUB_REF_NAME##*@}"
       # Written to the runner's home, not the repo: an unset ${NPM_TOKEN} in a project .npmrc breaks local commands.
       - run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
         env:

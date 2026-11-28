@@ -64,6 +64,13 @@ test("rotation: the first secret encrypts, every secret decrypts", async () => {
   assert.equal(await unseal(oldToken, { secrets: [newSecret] }), null, "old secret retired");
 });
 
+test("seal(undefined) unseals to null", async () => {
+  assert.equal(
+    await unseal(await seal(undefined, { secrets: [newSecret], maxAge: 60 }), { secrets: [newSecret] }),
+    null,
+  );
+});
+
 test("rejects weak secrets and bad maxAge", async () => {
   await assert.rejects(seal(1, { secrets: [], maxAge: 60 }), /secrets/);
   await assert.rejects(seal(1, { secrets: ["short"], maxAge: 60 }), /secrets/);

@@ -11,6 +11,9 @@ export const DEFAULT_ITERATIONS = 100_000;
 
 export const DEFAULT_HASH: PasswordHashAlgorithm = "SHA-512";
 
+// Web Crypto takes iterations as an unsigned 32-bit integer.
+const MAX_ITERATIONS = 2 ** 32 - 1;
+
 const NAMES = { "SHA-256": "sha256", "SHA-512": "sha512" } as const;
 
 // $pbkdf2-<hash>$i=<iterations>$<salt>$<key>, salt and key in unpadded base64 (PHC string format).
@@ -20,9 +23,10 @@ const FORMAT = /^\$pbkdf2-(sha256|sha512)\$i=([1-9]\d{0,9})\$([A-Za-z0-9+/]+)\$(
 export async function hash(password: string, options: HashOptions = {}): Promise<string> {
   const { iterations = DEFAULT_ITERATIONS, hash: algorithm = DEFAULT_HASH } = options;
 
-  if (!Number.isSafeInteger(iterations) || iterations < 1) throw new Error(`invalid iterations: ${iterations}`);
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > MAX_ITERATIONS)
+    throw new Error(`invalid iterations: ${iterations}`);
 
-  if (!(algorithm in NAMES)) throw new Error(`unsupported hash: ${algorithm}`);
+  if (!Object.hasOwn(NAMES, algorithm)) throw new Error(`unsupported hash: ${algorithm}`);
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await derive(password, salt, iterations, algorithm);
@@ -79,7 +83,12 @@ function parse(stored: string) {
   try {
     const parsed = { algorithm, iterations: Number(iterations), salt: fromBase64(salt), key: fromBase64(key) };
 
-    if (parsed.salt.length < 16 || parsed.key.length !== (algorithm === "SHA-256" ? 32 : 64)) return undefined;
+    if (
+      parsed.iterations > MAX_ITERATIONS ||
+      parsed.salt.length < 16 ||
+      parsed.key.length !== (algorithm === "SHA-256" ? 32 : 64)
+    )
+      return undefined;
 
     return parsed;
   } catch {

@@ -64,7 +64,7 @@ Delete the challenge from the session after each attempt, so a response cannot b
 
 Both: `clientDataJSON` `type`, `challenge` and `origin` (cross-origin iframes are rejected), the authenticator data's `rpIdHash` against SHA-256 of `rpId`, the user-present flag, and the user-verified flag unless `requireUserVerification: false`. Use that with `userVerification: "preferred"` or `"discouraged"` in the options.
 
-Registration also checks the attestation format is `none` with an empty statement, that the credential id matches `authData`, and that the public key imports.
+Registration also checks the attestation format is `none` with an empty statement, that the credential id is 1 to 1023 bytes and matches `authData`, that nothing follows the public key unless the extensions flag is set, that CBOR maps have no duplicate keys, and that the public key imports.
 
 Sign-in also checks the response is for the stored credential, the signature over `authData || SHA-256(clientDataJSON)` (ECDSA signatures arrive DER-encoded and are converted for Web Crypto), and that the sign count increased. Authenticators without a counter, like most synced passkeys, always send 0, which is accepted.
 

@@ -232,6 +232,10 @@ test("refuses plain http outside localhost, and keeps the secret off `options`",
 
   await assert.rejects(client.refresh("rt"), /must use https/);
   assert.equal(JSON.stringify(client).includes('"s"'), false);
+
+  const ftp = new OAuth2Client({ clientId: "c", tokenEndpoint: "ftp://localhost/token" });
+
+  await assert.rejects(ftp.refresh("rt"), /must use https/);
 });
 
 test("createAuthFetch retries loading stored tokens after a failed load", async () => {

@@ -1,4 +1,4 @@
-// shortcut: a minimal JWS (ES256/RS256) signer and verifier, duplicating what mini-jwt will offer; switch to it once it is in main.
+// shortcut: a minimal JWS (ES256/RS256) signer and verifier, duplicating part of mini-jwt so this package stays zero-dependency; switch if more algs are needed.
 
 /** A private signing key as a JWK, with the `kid` published in the JWKS. */
 export type SigningJwk = JsonWebKey & { kid: string };

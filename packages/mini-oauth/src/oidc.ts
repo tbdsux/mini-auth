@@ -31,10 +31,10 @@ type KeyAlgorithm = RsaHashedImportParams | EcKeyImportParams | Algorithm;
 type VerifyAlgorithm = RsaPssParams | EcdsaParams | Algorithm;
 
 // Asymmetric JWS algorithms only: "none" and HMAC are rejected.
-const ALGORITHMS: Record<string, [KeyAlgorithm, VerifyAlgorithm]> = {
-  EdDSA: [{ name: "Ed25519" }, { name: "Ed25519" }],
-  Ed25519: [{ name: "Ed25519" }, { name: "Ed25519" }],
-};
+const eddsa: [KeyAlgorithm, VerifyAlgorithm] = [{ name: "Ed25519" }, { name: "Ed25519" }];
+
+// RFC 9864 names EdDSA over Ed25519 "Ed25519"; a JWK may say either, so they share one entry.
+const ALGORITHMS: Record<string, [KeyAlgorithm, VerifyAlgorithm]> = { EdDSA: eddsa, Ed25519: eddsa };
 
 for (const bits of [256, 384, 512]) {
   const hash = `SHA-${bits}`;
@@ -59,16 +59,24 @@ export async function checkIdToken(token: string, checks: IdTokenChecks): Promis
   const header = decodeJson(encodedHeader);
   const claims = decodeJson(encodedPayload);
   const alg = String(header.alg);
-  const algorithm = Object.hasOwn(ALGORITHMS, alg) ? ALGORITHMS[alg] : undefined;
+  const algorithm = algorithmFor(alg);
 
   if (!algorithm) fail(`Unsupported id_token alg ${alg}`);
+
+  if (header.crit !== undefined) fail("id_token crit header parameters are not supported");
 
   const data = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
   const signature = decodeBase64Url(encodedSignature);
 
   const verifies = async (keys: Jwk[]): Promise<boolean> => {
     const matching = keys.filter(
-      (k) => k.use !== "enc" && (!header.kid || k.kid === header.kid) && (!k.alg || k.alg === alg),
+      (k) =>
+        typeof k === "object" &&
+        k !== null &&
+        k.use !== "enc" &&
+        (k.key_ops === undefined || (Array.isArray(k.key_ops) && k.key_ops.includes("verify"))) &&
+        (!header.kid || k.kid === header.kid) &&
+        (!k.alg || algorithmFor(k.alg) === algorithm),
     );
 
     for (const { kty, n, e, crv, x, y } of matching) {
@@ -120,6 +128,10 @@ export async function checkIdToken(token: string, checks: IdTokenChecks): Promis
   return claims as IdTokenClaims;
 }
 
+function algorithmFor(alg: string): [KeyAlgorithm, VerifyAlgorithm] | undefined {
+  return Object.hasOwn(ALGORITHMS, alg) ? ALGORITHMS[alg] : undefined;
+}
+
 function decodeJson(segment: string): Record<string, unknown> {
   let value: unknown;
 
@@ -135,6 +147,9 @@ function decodeJson(segment: string): Record<string, unknown> {
 }
 
 function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
+  // atob also takes "+", "/", "=" and whitespace, which would let one token be written several ways.
+  if (!/^[\w-]*$/.test(value)) fail("id_token is malformed");
+
   try {
     return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   } catch {

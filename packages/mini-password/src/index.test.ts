@@ -54,6 +54,7 @@ test("verify returns false for malformed strings without throwing", async () => 
     `$${alg}$i=-5$${salt}$${key}`,
     `$${alg}$i=abc$${salt}$${key}`,
     `$${alg}$i=${"9".repeat(20)}$${salt}$${key}`,
+    `$${alg}$i=${2 ** 32}$${salt}$${key}`, // above Web Crypto's unsigned long
     `$${alg}$${i}$AAAA$${key}`, // salt too short
     `$${alg}$${i}$${salt}$A`, // not base64
     `$${alg}$${i}$${salt}$${key.slice(0, 43)}`, // sha256-sized key under sha512
@@ -68,6 +69,8 @@ test("hash rejects invalid options", async () => {
   await assert.rejects(hash("pw", { iterations: 0 }));
   await assert.rejects(hash("pw", { iterations: 1.5 }));
   await assert.rejects(hash("pw", { hash: "SHA-1" as "SHA-256" }));
+  await assert.rejects(hash("pw", { hash: "toString" as "SHA-256" }), /unsupported hash/);
+  await assert.rejects(hash("pw", { iterations: 2 ** 32 }), /invalid iterations/);
 });
 
 test("needsRehash flags other iterations, another hash, or a malformed string", async () => {

@@ -1,5 +1,5 @@
 import { type CookieOptions, parseCookies, serializeCookie } from "./cookie.ts";
-import { seal, unseal } from "./session.ts";
+import { checkSecrets, seal, unseal } from "./session.ts";
 
 export interface SessionOptions {
   /** Newest first: the first secret seals, every secret is tried when unsealing. Each needs at least 32 characters. */
@@ -39,14 +39,23 @@ export interface Session<T> {
 /** Reads and writes a sealed session cookie on web-standard requests and responses. */
 export function createSession<T = unknown>(options: SessionOptions): Session<T> {
   const { secrets, maxAge, cookieName = "session", cookie } = options;
-  // Built up front so a bad cookie name or attribute throws at startup, not mid-request.
+  // Built up front so bad options throw at startup, not mid-request.
   const expired = serializeCookie(cookieName, "", { ...cookie, maxAge: 0 });
+
+  checkSessionOptions(options);
 
   return {
     get: (source) => unseal<T>(parseCookies(cookieHeader(source))[cookieName], { secrets }),
     commit: async (data) => serializeCookie(cookieName, await seal(data, { secrets, maxAge }), { ...cookie, maxAge }),
     destroy: () => expired,
   };
+}
+
+/** Throws unless `secrets` are valid and `maxAge` fits both the sealed token and the cookie's `Max-Age`. */
+export function checkSessionOptions({ secrets, maxAge }: SessionOptions): void {
+  checkSecrets(secrets);
+
+  if (!(Number.isInteger(maxAge) && maxAge > 0)) throw new Error("maxAge must be a positive integer number of seconds");
 }
 
 function cookieHeader(source: CookieSource): string | null | undefined {

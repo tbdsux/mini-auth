@@ -11,6 +11,8 @@ const clients: Client[] = [
   { clientId: "web", clientSecret: "s3cret:+&", redirectUris: [redirectUri] },
   { clientId: "post", clientSecret: "p", redirectUris: [redirectUri], tokenEndpointAuthMethod: "client_secret_post" },
   { clientId: "spa", redirectUris: [redirectUri] },
+  // An unset env var: an empty secret must never authenticate.
+  { clientId: "blank", clientSecret: "", redirectUris: [redirectUri], tokenEndpointAuthMethod: "client_secret_basic" },
 ];
 
 async function generateKey(alg: "ES256" | "RS256", kid: string): Promise<SigningJwk> {
@@ -194,6 +196,7 @@ test("token errors follow RFC 6749 §5.2", async () => {
   assert.equal(wrongSecret.headers.get("www-authenticate"), 'Basic realm="token"');
   assert.equal(wrongSecret.headers.get("cache-control"), "no-store");
   assert.equal((await wrongSecret.json()).error, "invalid_client");
+  assert.equal((await post({ grant_type: "authorization_code" }, basic("blank", ""))).status, 401);
 
   // A confidential client must authenticate; a public client cannot use another's id.
   assert.equal((await post({ grant_type: "authorization_code", client_id: "web" })).status, 401);
@@ -223,7 +226,18 @@ test("token errors follow RFC 6749 §5.2", async () => {
   const tokens = await web.callback((await authorize(fetch, third.url)).location, { ...third, redirectUri });
 
   await assert.rejects(web.refresh(tokens, { scopes: ["openid", "email"] }), { code: "invalid_scope" });
-  assert.ok((await web.refresh(tokens)).accessToken);
+  const latest = await web.refresh(tokens);
+
+  assert.ok(latest.accessToken);
+
+  // An empty scope keeps the original grant instead of dropping every scope.
+  const refreshed = await fetch(`${issuer}/token`, {
+    method: "POST",
+    headers: basic("web", "s3cret%3A%2B%26"),
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: latest.refreshToken!, scope: " " }),
+  });
+
+  assert.equal((await refreshed.json()).scope, "openid");
 });
 
 test("userinfo rejects missing, forged and non-openid tokens", async () => {

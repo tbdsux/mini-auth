@@ -104,6 +104,7 @@ const EDDSA = -8;
 const UP = 0x01;
 const UV = 0x04;
 const AT = 0x40;
+const ED = 0x80;
 
 /** Options for `navigator.credentials.create()`. Save `challenge` in the user's session. */
 export function registrationOptions(input: RegistrationOptionsInput): CreationOptionsJSON {
@@ -163,8 +164,17 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
   if (!(flags & AT) || authData.length < 55) throw new PasskeyError("no attested credential data");
 
   // After the 37-byte header: 16-byte AAGUID, 2-byte id length, id, COSE public key.
-  const idEnd = 55 + ((authData[53]! << 8) | authData[54]!);
+  const idLength = (authData[53]! << 8) | authData[54]!;
+  const idEnd = 55 + idLength;
+
+  // WebAuthn §7.1: a credential id is 1 to 1023 bytes.
+  if (idLength < 1 || idLength > 1023) throw new PasskeyError("invalid credential id length");
+
   const keyEnd = cbor(authData, idEnd).end;
+
+  // Only extensions may follow the public key, and only when the ED flag says so.
+  if (!(flags & ED) && keyEnd !== authData.length) throw new PasskeyError("unexpected bytes after the public key");
+
   const credentialId = base64url(authData.subarray(55, idEnd));
   const publicKey = authData.slice(idEnd, keyEnd);
 

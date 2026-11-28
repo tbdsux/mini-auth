@@ -57,7 +57,7 @@ const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("b
 
 function jwt(payload: object, { alg = "RS256", kid = "rsa", key = rsa.privateKey } = {}) {
   const data = `${encode({ alg, kid, typ: "JWT" })}.${encode(payload)}`;
-  const signature = sign(alg === "EdDSA" ? null : "sha256", Buffer.from(data), { key, dsaEncoding: "ieee-p1363" });
+  const signature = sign(alg.startsWith("Ed") ? null : "sha256", Buffer.from(data), { key, dsaEncoding: "ieee-p1363" });
 
   return `${data}.${signature.toString("base64url")}`;
 }
@@ -106,6 +106,8 @@ test("rejects id_tokens that fail any check", async () => {
     ["unknown kid", jwt(claims(), { kid: "nope" })],
     ["key for another alg", jwt(claims(), { kid: "ec" })],
     ["garbage", "not.a.jwt"],
+    ["crit header", `${encode({ alg: "RS256", kid: "rsa", crit: ["x"] })}.${encode(claims())}.${signature}`],
+    ["padded signature", `${valid}=`],
   ];
 
   for (const [name, token, options] of cases) {
@@ -131,6 +133,24 @@ test("accepts ES256 and EdDSA, and picks up rotated keys at most once a minute",
   const result = await client.verifyIdToken(token);
 
   assert.equal(result.sub, "user-2");
+});
+
+test("matches Ed25519 tokens to EdDSA keys and skips malformed key entries", async (t) => {
+  const original = keys;
+
+  t.after(() => {
+    keys = original;
+  });
+
+  keys = [
+    null,
+    { kid: "ed", key_ops: {} },
+    { ...publicJwk(ed.publicKey, "ed"), alg: "EdDSA" },
+  ] as unknown as typeof keys;
+  const client = new OAuth2Client({ issuer, clientId: "app" });
+  const token = jwt(claims(), { alg: "Ed25519", kid: "ed", key: ed.privateKey });
+
+  assert.equal((await client.verifyIdToken(token)).sub, "user-1");
 });
 
 test("picks up keys rotated under the same kid", async (t) => {

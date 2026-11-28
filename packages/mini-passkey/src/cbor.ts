@@ -63,7 +63,14 @@ export function decodeCbor(bytes: Uint8Array<ArrayBuffer>, start = 0): { value: 
         need(arg * 2);
         const map = new Map<CborValue, CborValue>();
 
-        for (let i = 0; i < arg; i++) map.set(item(depth + 1), item(depth + 1));
+        for (let i = 0; i < arg; i++) {
+          const key = item(depth + 1);
+
+          // CTAP2 and COSE forbid duplicate keys; a later one must not silently replace the first.
+          if (map.has(key)) throw new Error("CBOR: duplicate map key");
+
+          map.set(key, item(depth + 1));
+        }
 
         return map;
       }

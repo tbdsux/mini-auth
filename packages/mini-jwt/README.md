@@ -2,7 +2,7 @@
 
 Zero-dependency JWT sign and verify for Node 24+ and edge runtimes. Built only on Web Crypto and `fetch`.
 
-Opinions: `verify` needs an explicit `algorithms` allow-list (a token's header never picks the algorithm), `none` is never accepted, tokens with a `crit` header are rejected, and every failed check throws a `JwtError`.
+Opinions: `verify` needs an explicit `algorithms` allow-list (a token's header never picks the algorithm), `none` is never accepted, tokens with a `crit` header are rejected, segments must be strict base64url (no `+`, `/`, `=` or whitespace, so a token has one spelling), and every failed check throws a `JwtError`.
 
 Algorithms: HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Ed25519; `Ed25519` is accepted as an alias).
 
@@ -14,7 +14,7 @@ import { sign } from "mini-jwt";
 const token = await sign({ sub: "user-1", aud: "api" }, privateKey, { alg: "ES256", kid: "2026-11", expiresIn: 3600 });
 ```
 
-`key` is a `CryptoKey`, a private JWK, or a string HMAC secret. `expiresIn` (seconds) sets `exp`; other claims, such as `iat`, are yours to set.
+`key` is a `CryptoKey`, a private JWK, or a string HMAC secret. `expiresIn` (seconds) sets `exp` and must be a finite number; other claims, such as `iat`, are yours to set.
 
 ## Verify
 
@@ -26,7 +26,7 @@ const claims = await verify(token, {
   algorithms: ["ES256"],
   issuer: "https://auth.example.com", // optional: iss must be one of these
   audience: "api", // optional: aud must include one of these
-  clockTolerance: 30, // optional, seconds; default 0
+  clockTolerance: 30, // optional, seconds; default 0. Must be a finite number >= 0 (NaN throws)
   now: new Date(), // optional
 });
 ```
@@ -43,7 +43,7 @@ const jwks = createRemoteJwks("https://auth.example.com/.well-known/jwks.json");
 const claims = await verify(token, { jwks, algorithms: ["RS256"], issuer: "https://auth.example.com" });
 ```
 
-The key set is fetched on first use and cached. When no cached key verifies a token (an unknown `kid`, or keys rotated under the same one), it is refetched, at most once a minute so forged tokens can't flood the endpoint. Only keys whose `kid`, `alg` and `use` fit the token are tried. The URL must be https (plain http only on localhost), and redirects are refused. Pass `{ fetch }` to use your own fetch.
+The key set is fetched on first use and cached. When no cached key verifies a token (an unknown `kid`, or keys rotated under the same one), it is refetched, at most once a minute so forged tokens can't flood the endpoint. A failed refetch (say, an IdP outage) keeps the keys that worked. Only keys whose `kid`, `alg`, `use` and `key_ops` fit the token are tried; entries that aren't objects are skipped. The URL must be https (plain `http:` only on localhost), and redirects are refused. Pass `{ fetch }` to use your own fetch.
 
 `jwks` also takes a `Jwk[]`, or any `(refresh: boolean) => Promise<Jwk[]>`.
 
