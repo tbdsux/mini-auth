@@ -1,3 +1,4 @@
+import { base64UrlEncode } from "@tbdhdev/auth-core";
 import {
   type AuthorizeOptions,
   type AuthorizeResult,
@@ -140,8 +141,7 @@ export function appleClientSecret(options: {
       ["sign"],
     );
     const expiresAt = now + (options.expiresIn ?? 3600);
-    const encode = (value: object) => base64Url(new TextEncoder().encode(JSON.stringify(value)));
-    const data = `${encode({ alg: "ES256", kid: options.keyId })}.${encode({
+    const data = `${encodeJson({ alg: "ES256", kid: options.keyId })}.${encodeJson({
       iss: options.teamId,
       sub: options.clientId,
       aud: APPLE,
@@ -154,7 +154,7 @@ export function appleClientSecret(options: {
       new TextEncoder().encode(data),
     );
 
-    cached = { jwt: `${data}.${base64Url(new Uint8Array(signature))}`, expiresAt };
+    cached = { jwt: `${data}.${base64UrlEncode(new Uint8Array(signature))}`, expiresAt };
 
     return cached.jwt;
   };
@@ -166,9 +166,6 @@ function pemToDer(pem: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
 }
 
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+function encodeJson(value: object): string {
+  return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
 }

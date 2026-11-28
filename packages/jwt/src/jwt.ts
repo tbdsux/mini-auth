@@ -1,3 +1,5 @@
+import { base64UrlDecode, base64UrlEncode, isObject } from "@tbdhdev/auth-core";
+
 /** A JWT's claims. Registered claims are typed; everything else is `unknown`. */
 export interface JwtPayload {
   iss?: string;
@@ -196,7 +198,7 @@ export async function sign(payload: JwtPayload, key: JwtKey, options: SignOption
     new TextEncoder().encode(data),
   );
 
-  return `${data}.${encodeBase64Url(new Uint8Array(signature))}`;
+  return `${data}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
 /** Decodes a JWT WITHOUT verifying it: never trust the result. Use `verify` for that. */
@@ -244,7 +246,7 @@ function list(value: unknown): unknown[] {
 }
 
 function encodeJson(value: object): string {
-  return encodeBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+  return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
 }
 
 function decodeJson(segment: string): Record<string, unknown> {
@@ -256,24 +258,14 @@ function decodeJson(segment: string): Record<string, unknown> {
     fail("token is malformed");
   }
 
-  if (typeof value !== "object" || value === null || Array.isArray(value)) fail("token is malformed");
+  if (!isObject(value)) fail("token is malformed");
 
   return value as Record<string, unknown>;
 }
 
-function encodeBase64Url(bytes: Uint8Array): string {
-  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
 function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
-  // atob also takes "+", "/", "=" and whitespace, which would let one token be written several ways.
-  if (!/^[\w-]*$/.test(value)) fail("token is malformed");
-
   try {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    return base64UrlDecode(value);
   } catch {
     fail("token is malformed");
   }

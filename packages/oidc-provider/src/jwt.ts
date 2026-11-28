@@ -1,4 +1,5 @@
-// shortcut: a minimal JWS (ES256/RS256) signer and verifier, duplicating part of @tbdhdev/auth-jwt so this package stays zero-dependency; switch if more algs are needed.
+// shortcut: a minimal JWS (ES256/RS256) signer and verifier; if more algs are needed, switch to @tbdhdev/auth-jwt, imported by relative path like @tbdhdev/auth-oauth does.
+import { base64UrlDecode, base64UrlEncode, isObject } from "@tbdhdev/auth-core";
 
 /** A private signing key as a JWK, with the `kid` published in the JWKS. */
 export type SigningJwk = JsonWebKey & { kid: string };
@@ -50,7 +51,7 @@ export async function signJwt(key: ImportedKey, payload: Record<string, unknown>
   const input = `${encodeJson({ alg: key.alg, kid: key.kid, typ })}.${encodeJson(payload)}`;
   const signature = await crypto.subtle.sign(ALGORITHMS[key.alg]![1], key.privateKey, encode(input));
 
-  return `${input}.${base64Url(new Uint8Array(signature))}`;
+  return `${input}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
 /** Returns the payload when the signature verifies against the key named by `kid` and `typ` matches, else undefined. */
@@ -70,22 +71,15 @@ export async function verifyJwt(
     const valid = await crypto.subtle.verify(
       ALGORITHMS[alg]![1],
       key.publicKey,
-      Uint8Array.from(atob(toBase64(signature)), (c) => c.charCodeAt(0)),
+      base64UrlDecode(signature),
       encode(`${header}.${payload}`),
     );
     const claims: unknown = valid ? JSON.parse(decode(payload)) : undefined;
 
-    return typeof claims === "object" && claims !== null ? (claims as Record<string, unknown>) : undefined;
+    return isObject(claims) ? claims : undefined;
   } catch {
     return undefined;
   }
-}
-
-export function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 }
 
 export function encode(text: string): Uint8Array<ArrayBuffer> {
@@ -93,13 +87,9 @@ export function encode(text: string): Uint8Array<ArrayBuffer> {
 }
 
 function encodeJson(value: unknown): string {
-  return base64Url(encode(JSON.stringify(value)));
-}
-
-function toBase64(value: string): string {
-  return value.replace(/-/g, "+").replace(/_/g, "/");
+  return base64UrlEncode(encode(JSON.stringify(value)));
 }
 
 function decode(segment: string): string {
-  return new TextDecoder().decode(Uint8Array.from(atob(toBase64(segment)), (c) => c.charCodeAt(0)));
+  return new TextDecoder().decode(base64UrlDecode(segment));
 }

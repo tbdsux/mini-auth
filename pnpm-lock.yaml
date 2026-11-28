@@ -436,8 +436,20 @@ importers:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1)
 
+  packages/core:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   packages/jwt:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -450,6 +462,9 @@ importers:
 
   packages/magic-link:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -462,6 +477,9 @@ importers:
 
   packages/oauth:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -480,6 +498,9 @@ importers:
 
   packages/oidc-provider:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -492,6 +513,9 @@ importers:
 
   packages/otp:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -504,6 +528,9 @@ importers:
 
   packages/passkey:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -516,6 +543,9 @@ importers:
 
   packages/password:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -531,6 +561,9 @@ importers:
 
   packages/session:
     devDependencies:
+      '@tbdhdev/auth-core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

@@ -1,3 +1,5 @@
+import { base64UrlDecode, base64UrlEncode } from "@tbdhdev/auth-core";
+
 const VERSION = "v1";
 const encoder = new TextEncoder();
 
@@ -33,7 +35,7 @@ export async function seal(data: unknown, { secrets, maxAge }: SealOptions): Pro
   body.set(iv);
   body.set(new Uint8Array(ciphertext), iv.length);
 
-  return `${header}.${base64Url(body)}`;
+  return `${header}.${base64UrlEncode(body)}`;
 }
 
 /** Decrypts a token from `seal`. Returns null when it is missing, malformed, tampered with, expired or sealed by an unknown secret. */
@@ -53,7 +55,7 @@ export async function unseal<T = unknown>(
 
       if (derived.kid !== kid) continue;
 
-      const bytes = fromBase64Url(body);
+      const bytes = base64UrlDecode(body);
       const additionalData = encoder.encode(`${version}.${kid}`);
       const plaintext = await crypto.subtle.decrypt(
         { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData },
@@ -86,17 +88,5 @@ async function deriveKey(secret: string): Promise<{ kid: string; key: CryptoKey 
   const bits = new Uint8Array(await crypto.subtle.deriveBits(params, ikm, 38 * 8));
   const key = await crypto.subtle.importKey("raw", bits.subarray(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
 
-  return { kid: base64Url(bits.subarray(32)), key };
-}
-
-function base64Url(bytes: Uint8Array): string {
-  // Not `fromCharCode(...bytes)`: spreading a large payload overflows the call stack.
-  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
-function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  return { kid: base64UrlEncode(bits.subarray(32)), key };
 }

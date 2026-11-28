@@ -1,4 +1,5 @@
-import { algOf, base64Url, encode, type ImportedKey, importKeys, type SigningJwk, signJwt, verifyJwt } from "./jwt.ts";
+import { base64UrlEncode, randomToken, sha256, timingSafeEqual } from "@tbdhdev/auth-core";
+import { algOf, type ImportedKey, importKeys, type SigningJwk, signJwt, verifyJwt } from "./jwt.ts";
 
 type Awaitable<T> = T | Promise<T>;
 
@@ -216,7 +217,7 @@ export class OidcProvider {
         code.expiresAt <= seconds() ||
         code.redirectUri !== body.get("redirect_uri") ||
         !/^[\w.~-]{43,128}$/.test(verifier) ||
-        base64Url(await sha256(verifier)) !== code.codeChallenge
+        base64UrlEncode(await sha256(verifier)) !== code.codeChallenge
       ) {
         return oauthError("invalid_grant", "The code is invalid, expired, used, or for another client or redirect_uri");
       }
@@ -403,23 +404,15 @@ function formDecode(value: string): string {
   return decodeURIComponent(value.replace(/\+/g, " "));
 }
 
-async function sha256(text: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", encode(text)));
-}
-
 function hash(token: string): Promise<string> {
-  return sha256(token).then(base64Url);
+  return sha256(token).then(base64UrlEncode);
 }
 
 /** Compares digests so the time taken does not reveal how much of a secret matched. */
 async function safeEqual(a: string, b: string): Promise<boolean> {
   const [x, y] = await Promise.all([sha256(a), sha256(b)]);
 
-  return x.every((byte, i) => byte === y[i]);
-}
-
-function randomToken(): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  return timingSafeEqual(x, y);
 }
 
 function seconds(): number {

@@ -1,3 +1,4 @@
+import { base64UrlEncode, randomToken, sha256 } from "@tbdhdev/auth-core";
 import { createRemoteJwks, type JwksSource } from "../../jwt/src/index.ts";
 import { isObject, OAuth2Error, str } from "./errors.ts";
 import { checkIdToken, type IdTokenClaims, type Jwk } from "./oidc.ts";
@@ -120,9 +121,9 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     params,
     nonce: sendNonce = scopes?.includes("openid") ?? false,
   }: AuthorizeOptions): Promise<AuthorizeResult> {
-    const state = randomString();
-    const codeVerifier = randomString();
-    const nonce = sendNonce ? randomString() : undefined;
+    const state = randomToken();
+    const codeVerifier = randomToken();
+    const nonce = sendNonce ? randomToken() : undefined;
     const query = new URLSearchParams();
 
     for (const [key, value] of Object.entries(params ?? {})) {
@@ -459,19 +460,8 @@ async function readJson(res: Response): Promise<unknown> {
   }
 }
 
-function randomString(): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(32)));
-}
-
 async function codeChallenge(verifier: string): Promise<string> {
-  return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-}
-
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return base64UrlEncode(await sha256(verifier));
 }
 
 /** RFC 6749 §2.3.1: client id and secret are form-encoded before Basic auth. */

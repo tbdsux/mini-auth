@@ -24,4 +24,6 @@ pnpm format     # oxfmt
 pnpm lint:fix   # oxlint autofix
 ```
 
+[`packages/core`](packages/core) is an internal workspace package of helpers the others share (base64url, SHA-256, random tokens, constant-time compare). It is never published to npm: each package lists it as a devDependency and its build inlines it.
+
 Release a package by pushing a `<folder>@<version>` tag, e.g. `oauth@0.2.0` publishes `@tbdhdev/auth-oauth`.

@@ -28,6 +28,7 @@
     "prepublishOnly": "pnpm -w check && pnpm build"
   },
   "devDependencies": {
+    "@tbdhdev/auth-core": "workspace:*",
     "@types/node": "^24.19.2",
     "hono": "^4.13.22",
     "tsdown": "^0.23.7",

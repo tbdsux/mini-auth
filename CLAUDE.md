@@ -10,8 +10,9 @@ pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge run
 - `packages/password`: PBKDF2 password hashing via Web Crypto.
 - `packages/magic-link`: single-use, expiring login tokens for magic links and email codes.
 - `packages/oidc-provider`: OpenID Connect provider (authorization server).
+- `packages/core`: internal workspace package (`private`, never published to npm). Shared helpers: base64url encode / strict decode, `sha256`, `randomToken`, `timingSafeEqual`, `isObject`. Use these instead of writing new copies.
 
-The oauth package verifies id_tokens with the jwt package by importing its source by relative path (`../../jwt/src/index.ts`): tsdown inlines it, so the published package keeps zero dependencies, and tests and typecheck need no build. Keep jwt types out of the oauth package's public API.
+Packages use `packages/core` (package name `@tbdhdev/auth-core`) as a `"@tbdhdev/auth-core": "workspace:*"` devDependency and `import ... from "@tbdhdev/auth-core"`. Its `exports` point at `src/index.ts`, so tests and typecheck need no build, and tsdown inlines devDependencies, so every published package keeps zero dependencies. The oauth package verifies id_tokens with the jwt package by importing its source by relative path (`../../jwt/src/index.ts`), which tsdown inlines the same way. Never re-export core or jwt from another package's public API.
 
 `examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start). They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
 

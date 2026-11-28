@@ -1,3 +1,7 @@
+import { isObject } from "@tbdhdev/auth-core";
+
+export { isObject };
+
 export class OAuth2Error extends Error {
   /** OAuth error code, e.g. `invalid_grant`. */
   readonly code: string;
@@ -25,10 +29,6 @@ export class OAuth2Error extends Error {
       str(d.error_uri),
     );
   }
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function str(value: unknown): string | undefined {

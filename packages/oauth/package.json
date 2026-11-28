@@ -29,6 +29,7 @@
     "test:edge": "tsdown && node --test test/edge.test.ts"
   },
   "devDependencies": {
+    "@tbdhdev/auth-core": "workspace:*",
     "@types/node": "^24.19.2",
     "emulate": "^0.14.0",
     "miniflare": "^4.20260730.0",

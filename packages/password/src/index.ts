@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "@tbdhdev/auth-core";
+
 export type PasswordHashAlgorithm = "SHA-256" | "SHA-512";
 
 export interface HashOptions {
@@ -41,12 +43,8 @@ export async function verify(password: string, stored: string): Promise<boolean>
   if (!parsed) return false;
 
   const actual = await derive(password, parsed.salt, parsed.iterations, parsed.algorithm);
-  let diff = 0;
 
-  // Constant-time: both keys are the digest's length, and every byte is compared.
-  for (let i = 0; i < actual.length; i++) diff |= actual[i]! ^ parsed.key[i]!;
-
-  return diff === 0;
+  return timingSafeEqual(actual, parsed.key);
 }
 
 /** True when `stored` is malformed or was hashed with other iterations or another hash than `options`. */

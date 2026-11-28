@@ -1,3 +1,4 @@
+import { base64UrlDecode, base64UrlEncode, randomToken, sha256 } from "@tbdhdev/auth-core";
 import { type CborValue, decodeCbor } from "./cbor.ts";
 
 /** A registration or authentication response that failed verification. */
@@ -113,9 +114,13 @@ export function registrationOptions(input: RegistrationOptionsInput): CreationOp
   if (userId.length === 0 || userId.length > 64) throw new Error("user.id must be 1 to 64 bytes");
 
   return {
-    challenge: randomChallenge(),
+    challenge: randomToken(),
     rp: { id: input.rpId, name: input.rpName },
-    user: { id: base64url(userId), name: input.user.name, displayName: input.user.displayName ?? input.user.name },
+    user: {
+      id: base64UrlEncode(userId),
+      name: input.user.name,
+      displayName: input.user.displayName ?? input.user.name,
+    },
     pubKeyCredParams: [EDDSA, ES256, RS256].map((alg) => ({ type: "public-key" as const, alg })),
     timeout: input.timeout,
     excludeCredentials: descriptors(input.excludeCredentials),
@@ -127,7 +132,7 @@ export function registrationOptions(input: RegistrationOptionsInput): CreationOp
 /** Options for `navigator.credentials.get()`. Save `challenge` in the user's session. */
 export function authenticationOptions(input: AuthenticationOptionsInput): RequestOptionsJSON {
   return {
-    challenge: randomChallenge(),
+    challenge: randomToken(),
     rpId: input.rpId,
     allowCredentials: descriptors(input.allowCredentials),
     userVerification: input.userVerification ?? "required",
@@ -175,7 +180,7 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
   // Only extensions may follow the public key, and only when the ED flag says so.
   if (!(flags & ED) && keyEnd !== authData.length) throw new PasskeyError("unexpected bytes after the public key");
 
-  const credentialId = base64url(authData.subarray(55, idEnd));
+  const credentialId = base64UrlEncode(authData.subarray(55, idEnd));
   const publicKey = authData.slice(idEnd, keyEnd);
 
   if (credentialId !== response.id) throw new PasskeyError("credential id does not match authData");
@@ -185,7 +190,7 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
 
   return {
     credentialId,
-    publicKey: base64url(publicKey),
+    publicKey: base64UrlEncode(publicKey),
     algorithm,
     signCount,
     transports: Array.isArray(transports) ? transports.filter((t) => typeof t === "string") : [],
@@ -276,13 +281,13 @@ async function importCoseKey(cose: Uint8Array<ArrayBuffer>): Promise<{ key: Cryp
   let params: EcKeyImportParams | RsaHashedImportParams | Algorithm;
 
   if (alg === ES256 && kty === 2 && a === 1 && b instanceof Uint8Array && c instanceof Uint8Array) {
-    jwk = { kty: "EC", crv: "P-256", x: base64url(b), y: base64url(c) };
+    jwk = { kty: "EC", crv: "P-256", x: base64UrlEncode(b), y: base64UrlEncode(c) };
     params = { name: "ECDSA", namedCurve: "P-256" };
   } else if (alg === RS256 && kty === 3 && a instanceof Uint8Array && a.length >= 256 && b instanceof Uint8Array) {
-    jwk = { kty: "RSA", n: base64url(a), e: base64url(b) };
+    jwk = { kty: "RSA", n: base64UrlEncode(a), e: base64UrlEncode(b) };
     params = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
   } else if (alg === EDDSA && kty === 1 && a === 6 && b instanceof Uint8Array) {
-    jwk = { kty: "OKP", crv: "Ed25519", x: base64url(b) };
+    jwk = { kty: "OKP", crv: "Ed25519", x: base64UrlEncode(b) };
     params = { name: "Ed25519" };
   } else {
     throw new PasskeyError(`unsupported public key (alg ${String(alg)})`);
@@ -335,26 +340,11 @@ function cbor(bytes: Uint8Array<ArrayBuffer>, start: number): { value: CborValue
   }
 }
 
-async function sha256(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-}
-
-function randomChallenge(): string {
-  return base64url(crypto.getRandomValues(new Uint8Array(32)));
-}
-
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
 function decode(value: unknown, name: string): Uint8Array<ArrayBuffer> {
-  if (typeof value !== "string" || !/^[\w-]*$/.test(value)) throw new PasskeyError(`invalid ${name}`);
+  if (typeof value !== "string") throw new PasskeyError(`invalid ${name}`);
 
   try {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    return base64UrlDecode(value);
   } catch {
     throw new PasskeyError(`invalid ${name}`);
   }

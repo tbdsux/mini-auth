@@ -264,6 +264,12 @@ test("userinfo rejects missing, forged and non-openid tokens", async () => {
   assert.equal(invalid.status, 401);
   assert.equal(invalid.headers.get("www-authenticate"), 'Bearer error="invalid_token"');
 
+  // A valid token re-spelled with base64 padding must not also verify.
+  const valid = (token: string) => other.fetch(`${issuer}/userinfo`, { headers: { authorization: `Bearer ${token}` } });
+
+  assert.equal((await valid(forged.accessToken)).status, 200);
+  assert.equal((await valid(`${forged.accessToken}==`)).status, 401);
+
   const plain = setup([await generateKey("ES256", "k1")]);
   const noOpenid = plain.client("spa");
   const request = await noOpenid.authorize({ redirectUri, scopes: ["email"] });

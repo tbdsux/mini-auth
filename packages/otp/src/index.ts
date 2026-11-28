@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "@tbdhdev/auth-core";
+
 export type Algorithm = "SHA-1" | "SHA-256" | "SHA-512";
 
 export interface HotpOptions {
@@ -129,16 +131,6 @@ function checkPeriod(period: number): void {
   if (!(Number.isFinite(period) && period > 0)) throw new Error("period must be a positive number of seconds");
 }
 
-function equal(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-
-  let diff = 0;
-
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-
-  return diff === 0;
-}
-
 /**
  * Checks a TOTP code against the current step and `window` steps either side, in constant time.
  * Returns the matched time step, or null. Store it and reject codes whose step is not greater, to stop replays.
@@ -162,7 +154,7 @@ export async function verifyTotp(
   for (let step = current - window; step <= current + window; step++) {
     if (step < 0) continue;
 
-    if (equal(await compute(key, step, digits), code) && matched === null) matched = step;
+    if (timingSafeEqual(await compute(key, step, digits), code) && matched === null) matched = step;
   }
 
   return matched;

@@ -1,3 +1,5 @@
+import { base64UrlEncode, randomToken, sha256, timingSafeEqual } from "@tbdhdev/auth-core";
+
 export interface Token {
   /** Send this to the user (in a link); never store it. */
   token: string;
@@ -23,9 +25,9 @@ export interface VerifyOptions {
 /** Creates a random login token (32 bytes, base64url) that expires after `ttl` seconds. */
 export async function createToken({ ttl }: { ttl: number }): Promise<Token> {
   const expiresAt = expiry(ttl);
-  const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const token = randomToken();
 
-  return { token, tokenHash: await sha256(token), expiresAt };
+  return { token, tokenHash: await hashOf(token), expiresAt };
 }
 
 /** Creates a random numeric code (6 digits by default) that expires after `ttl` seconds. */
@@ -43,7 +45,7 @@ export async function createCode({ ttl, digits = 6 }: { ttl: number; digits?: nu
     }
   }
 
-  return { code, codeHash: await sha256(code), expiresAt };
+  return { code, codeHash: await hashOf(code), expiresAt };
 }
 
 /** True when `token` matches the stored hash and has not expired. Delete the stored record on success. */
@@ -68,18 +70,12 @@ export function buildLink(baseUrl: string | URL, token: string, params?: Record<
 }
 
 async function verify(value: string, hash: string, { expiresAt, now = new Date() }: VerifyOptions): Promise<boolean> {
-  const candidate = await sha256(value);
+  const candidate = await hashOf(value);
 
   // Written as "not before" so an invalid Date (NaN) counts as expired.
   if (!(now.getTime() < expiresAt.getTime())) return false;
 
-  if (candidate.length !== hash.length) return false;
-
-  let diff = 0;
-
-  for (let i = 0; i < hash.length; i++) diff |= candidate.charCodeAt(i) ^ hash.charCodeAt(i);
-
-  return diff === 0;
+  return timingSafeEqual(candidate, hash);
 }
 
 function expiry(ttl: number): Date {
@@ -88,13 +84,6 @@ function expiry(ttl: number): Date {
   return new Date(Date.now() + ttl * 1000);
 }
 
-async function sha256(value: string): Promise<string> {
-  return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
-}
-
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+async function hashOf(secret: string): Promise<string> {
+  return base64UrlEncode(await sha256(secret));
 }
