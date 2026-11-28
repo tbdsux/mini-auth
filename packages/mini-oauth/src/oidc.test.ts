@@ -99,6 +99,7 @@ test("rejects id_tokens that fail any check", async () => {
     ["other issuer", jwt(claims({ iss: "https://evil.test" }))],
     ["expired", jwt(claims({ exp: now() - 120 }))],
     ["not yet valid", jwt(claims({ nbf: now() + 120 }))],
+    ["issued in the future", jwt(claims({ iat: now() + 120 }))],
     ["no sub", jwt(claims({ sub: "" }))],
     ["tampered payload", `${header}.${encode(claims({ sub: "admin" }))}.${signature}`],
     ["alg none", `${encode({ alg: "none" })}.${encode(claims())}.`],
