@@ -34,7 +34,7 @@ tokens.idTokenClaims?.sub; // set only after verification
 
 ## OpenID Connect
 
-When the token response has an `id_token`, it is verified before you see it: its signature is checked against the issuer's JWKS (RS*, PS*, ES*, EdDSA with `Ed25519` as an alias; `none`, HMAC and `crit` headers are rejected; only keys whose `kid`, `alg`, `use` and `key_ops` fit are tried), along with `iss`, `aud`, `azp`, `exp`, `iat`, `nbf` (60s clock skew) and `nonce`. Keys are cached and refetched when none of them verifies the token (an unknown `kid`, or keys rotated under the same one), at most once a minute; a failed refetch keeps the keys that worked. A token with several audiences must have an `azp`. On `refresh`, a new id_token must have the same `sub` and `iss`; without one, the old id_token is kept.
+When the token response has an `id_token`, it is verified before you see it: its signature is checked against the issuer's JWKS (RS*, PS*, ES*, EdDSA with `Ed25519` as an alias; `none`, HMAC and `crit` headers are rejected; only keys whose `kid`, `alg`, `use` and `key_ops` fit are tried), along with `iss`, `aud`, `azp`, `exp`, `iat` (not in the future), `nbf` (60s clock skew) and `nonce`. Signature and key handling come from [mini-jwt](../mini-jwt), inlined at build time, so mini-oauth still has no dependencies. Keys are cached and refetched when none of them verifies the token (an unknown `kid`, or keys rotated under the same one), at most once a minute; a failed refetch keeps the keys that worked. A token with several audiences must have an `azp`. On `refresh`, a new id_token must have the same `sub` and `iss`; without one, the old id_token is kept.
 
 ```ts
 const claims = await client.verifyIdToken(idToken, { nonce }); // verify one yourself

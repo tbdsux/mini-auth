@@ -1,4 +1,6 @@
-import { isObject, OAuth2Error } from "./errors.ts";
+// Relative, not a package import: the build inlines mini-jwt, so mini-oauth stays zero-dependency.
+import { type Alg, JwtError, verify } from "../../mini-jwt/src/index.ts";
+import { OAuth2Error } from "./errors.ts";
 
 /** Claims of a verified OpenID Connect id_token. */
 export interface IdTokenClaims {
@@ -27,81 +29,24 @@ export interface IdTokenChecks {
 
 const CLOCK_SKEW_SECONDS = 60;
 
-type KeyAlgorithm = RsaHashedImportParams | EcKeyImportParams | Algorithm;
-type VerifyAlgorithm = RsaPssParams | EcdsaParams | Algorithm;
-
 // Asymmetric JWS algorithms only: "none" and HMAC are rejected.
-const eddsa: [KeyAlgorithm, VerifyAlgorithm] = [{ name: "Ed25519" }, { name: "Ed25519" }];
+const ALGORITHMS: Alg[] = ["EdDSA", "Ed25519"];
 
-// RFC 9864 names EdDSA over Ed25519 "Ed25519"; a JWK may say either, so they share one entry.
-const ALGORITHMS: Record<string, [KeyAlgorithm, VerifyAlgorithm]> = { EdDSA: eddsa, Ed25519: eddsa };
-
-for (const bits of [256, 384, 512]) {
-  const hash = `SHA-${bits}`;
-
-  ALGORITHMS[`RS${bits}`] = [{ name: "RSASSA-PKCS1-v1_5", hash }, { name: "RSASSA-PKCS1-v1_5" }];
-  ALGORITHMS[`PS${bits}`] = [
-    { name: "RSA-PSS", hash },
-    { name: "RSA-PSS", saltLength: bits / 8 },
-  ];
-  ALGORITHMS[`ES${bits}`] = [
-    { name: "ECDSA", namedCurve: bits === 512 ? "P-521" : `P-${bits}` },
-    { name: "ECDSA", hash },
-  ];
-}
+for (const bits of [256, 384, 512] as const) ALGORITHMS.push(`RS${bits}`, `PS${bits}`, `ES${bits}`);
 
 /** Verifies an id_token's signature and claims per OpenID Connect Core §3.1.3.7. */
 export async function checkIdToken(token: string, checks: IdTokenChecks): Promise<IdTokenClaims> {
-  const [encodedHeader = "", encodedPayload = "", encodedSignature = "", ...rest] = token.split(".");
+  let claims: Record<string, unknown>;
 
-  if (rest.length || !encodedSignature) fail("id_token is not a signed JWT");
+  // mini-jwt checks the signature against the JWKS (refetched once for rotated keys), `crit`, exp, nbf and iat.
+  try {
+    claims = await verify(token, { algorithms: ALGORITHMS, jwks: checks.getKeys, clockTolerance: CLOCK_SKEW_SECONDS });
+  } catch (error) {
+    if (error instanceof JwtError) fail(`id_token ${error.message}`);
 
-  const header = decodeJson(encodedHeader);
-  const claims = decodeJson(encodedPayload);
-  const alg = String(header.alg);
-  const algorithm = algorithmFor(alg);
-
-  if (!algorithm) fail(`Unsupported id_token alg ${alg}`);
-
-  if (header.crit !== undefined) fail("id_token crit header parameters are not supported");
-
-  const data = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
-  const signature = decodeBase64Url(encodedSignature);
-
-  const verifies = async (keys: Jwk[]): Promise<boolean> => {
-    const matching = keys.filter(
-      (k) =>
-        typeof k === "object" &&
-        k !== null &&
-        k.use !== "enc" &&
-        (k.key_ops === undefined || (Array.isArray(k.key_ops) && k.key_ops.includes("verify"))) &&
-        (!header.kid || k.kid === header.kid) &&
-        (!k.alg || algorithmFor(k.alg) === algorithm),
-    );
-
-    for (const { kty, n, e, crv, x, y } of matching) {
-      try {
-        const key = await crypto.subtle.importKey("jwk", { kty, n, e, crv, x, y }, algorithm[0], false, ["verify"]);
-
-        if (await crypto.subtle.verify(algorithm[1], key, signature, data)) return true;
-      } catch {
-        // Key type doesn't fit this alg; try the next one.
-      }
-    }
-
-    return false;
-  };
-
-  const cached = await checks.getKeys(false);
-
-  // No cached key verifies: the issuer may have rotated keys, even under the same or no kid.
-  if (!(await verifies(cached))) {
-    const fresh = await checks.getKeys(true);
-
-    if (fresh === cached || !(await verifies(fresh))) fail("id_token signature is invalid or its key is unknown");
+    throw error;
   }
 
-  const now = Date.now() / 1000;
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
 
   if (typeof claims.iss !== "string" || !checks.isIssuer(claims.iss, claims)) {
@@ -117,44 +62,14 @@ export async function checkIdToken(token: string, checks: IdTokenChecks): Promis
 
   if (typeof claims.sub !== "string" || !claims.sub) fail("id_token has no sub");
 
-  if (typeof claims.exp !== "number" || claims.exp + CLOCK_SKEW_SECONDS < now) fail("id_token is expired");
+  // mini-jwt checks exp and iat only when present; an id_token must have both.
+  if (typeof claims.exp !== "number") fail("id_token has no exp");
 
   if (typeof claims.iat !== "number") fail("id_token has no iat");
-
-  if (typeof claims.nbf === "number" && claims.nbf - CLOCK_SKEW_SECONDS > now) fail("id_token is not valid yet");
 
   if (checks.nonce !== undefined && claims.nonce !== checks.nonce) fail("id_token nonce does not match");
 
   return claims as IdTokenClaims;
-}
-
-function algorithmFor(alg: string): [KeyAlgorithm, VerifyAlgorithm] | undefined {
-  return Object.hasOwn(ALGORITHMS, alg) ? ALGORITHMS[alg] : undefined;
-}
-
-function decodeJson(segment: string): Record<string, unknown> {
-  let value: unknown;
-
-  try {
-    value = JSON.parse(new TextDecoder().decode(decodeBase64Url(segment)));
-  } catch {
-    fail("id_token is malformed");
-  }
-
-  if (!isObject(value)) fail("id_token is malformed");
-
-  return value;
-}
-
-function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
-  // atob also takes "+", "/", "=" and whitespace, which would let one token be written several ways.
-  if (!/^[\w-]*$/.test(value)) fail("id_token is malformed");
-
-  try {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  } catch {
-    fail("id_token is malformed");
-  }
 }
 
 function fail(message: string): never {
