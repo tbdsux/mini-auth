@@ -64,7 +64,7 @@ export interface OidcProviderOptions {
   authenticate: (request: Request, context: { client: Client; scopes: string[] }) => Awaitable<User | Response>;
   /** Claims for the id_token and `/userinfo`, such as `email` or `name`, for the granted scopes. */
   claims?: (sub: string, scopes: string[]) => Awaitable<Record<string, unknown>>;
-  /** Defaults to `openid`, `profile` and `email`. Requests for other scopes fail with `invalid_scope`. */
+  /** Defaults to `openid`, `profile`, `email` and `offline_access`. Requests for other scopes fail with `invalid_scope`. */
   scopes?: string[];
   /** Access and id_token lifetime in seconds. Defaults to 3600. */
   accessTokenTtl?: number;
@@ -132,7 +132,8 @@ export class OidcProvider {
   }
 
   get #scopes(): string[] {
-    return this.options.scopes ?? ["openid", "profile", "email"];
+    // offline_access is accepted so clients that ask for it work; refresh tokens are issued either way.
+    return this.options.scopes ?? ["openid", "profile", "email", "offline_access"];
   }
 
   #importedKeys(): Promise<ImportedKey[]> {
@@ -212,7 +213,7 @@ export class OidcProvider {
       if (
         !code ||
         code.clientId !== client.clientId ||
-        code.expiresAt < seconds() ||
+        code.expiresAt <= seconds() ||
         code.redirectUri !== body.get("redirect_uri") ||
         !/^[\w.~-]{43,128}$/.test(verifier) ||
         base64Url(await sha256(verifier)) !== code.codeChallenge
@@ -226,21 +227,22 @@ export class OidcProvider {
     if (grantType === "refresh_token") {
       const grant = await this.options.store.takeRefreshToken(await hash(body.get("refresh_token") ?? ""));
 
-      if (!grant || grant.clientId !== client.clientId || grant.expiresAt < seconds()) {
+      if (!grant || grant.clientId !== client.clientId || grant.expiresAt <= seconds()) {
         return oauthError("invalid_grant", "The refresh token is invalid, expired, used, or for another client");
       }
 
       // RFC 6749 §6: a refresh may narrow the scopes, never widen them.
-      const requested = body.get("scope")?.split(" ").filter(Boolean);
+      const requested = [...new Set(body.get("scope")?.split(" ").filter(Boolean))];
 
-      if (requested?.some((scope) => !grant.scopes.includes(scope))) {
+      if (requested.some((scope) => !grant.scopes.includes(scope))) {
         // The token was already taken; put it back so a bad scope does not log the user out.
         await this.options.store.saveRefreshToken(await hash(body.get("refresh_token")!), grant);
 
         return oauthError("invalid_scope", "Requested scopes exceed the original grant");
       }
 
-      return this.#issueTokens(grant, requested ?? grant.scopes);
+      // An absent or empty scope keeps the original grant.
+      return this.#issueTokens(grant, requested.length ? requested : grant.scopes);
     }
 
     return oauthError("unsupported_grant_type", "Only authorization_code and refresh_token are supported");
@@ -268,7 +270,7 @@ export class OidcProvider {
     const valid =
       client &&
       method === expected &&
-      (method === "none" || (client.clientSecret !== undefined && (await safeEqual(secret!, client.clientSecret))));
+      (method === "none" || (!!client.clientSecret && (await safeEqual(secret!, client.clientSecret))));
 
     if (!valid) {
       const headers: Record<string, string> = header ? { "www-authenticate": 'Basic realm="token"' } : {};
@@ -360,7 +362,10 @@ export class OidcProvider {
 
     const sub = String(claims.sub);
 
-    return Response.json({ ...(await this.options.claims?.(sub, scopes)), sub });
+    return Response.json(
+      { ...(await this.options.claims?.(sub, scopes)), sub },
+      { headers: { "cache-control": "no-store" } },
+    );
   }
 }
 

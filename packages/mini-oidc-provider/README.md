@@ -35,7 +35,7 @@ const provider = new OidcProvider({
       ...(scopes.includes("profile") && { name: user.name }),
     };
   },
-  scopes: ["openid", "profile", "email"], // the default; anything else is invalid_scope
+  scopes: ["openid", "profile", "email", "offline_access"], // the default; anything else is invalid_scope
   accessTokenTtl: 3600, // access token and id_token, seconds (default)
   refreshTokenTtl: 30 * 86400, // renewed on each refresh (default)
 });
@@ -99,11 +99,11 @@ console.log(JSON.stringify(jwk)); // store as OIDC_SIGNING_KEY
 
 - **id_token**: `iss`, `sub`, `aud` (the client), `iat`, `exp`, `auth_time`, `nonce` (when sent), plus your `claims`. Issued when `openid` is granted, on both code and refresh grants.
 - **access token**: a JWT (RFC 9068, `typ: at+jwt`) with `iss`, `sub`, `aud` (the issuer), `client_id`, `scope`, `jti`. `/userinfo` accepts it; your own APIs can verify it against `/jwks`. It is stateless, so it stays valid until `exp` even after the refresh token is gone.
-- **refresh token**: opaque, always issued, single-use. Each refresh returns a new one carrying the original scopes; the request may narrow the access token's `scope`, never widen it.
+- **refresh token**: opaque, always issued, single-use. Each refresh returns a new one carrying the original scopes; the request may narrow the access token's `scope`, never widen it. An absent or empty `scope` keeps the original grant. `offline_access` is accepted (by default) but changes nothing, so clients that ask for it work.
 
 ## Errors
 
-`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unsupported_grant_type`, `invalid_request` (400). `/userinfo` answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
+`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unsupported_grant_type`, `invalid_request` (400). A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
 
 ## Not supported
 
