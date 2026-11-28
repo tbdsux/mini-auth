@@ -24,12 +24,14 @@ if (await verify(password, stored)) {
 
 Returns a self-describing string, `$pbkdf2-<sha256|sha512>$i=<iterations>$<salt>$<key>`, with a random 16-byte salt. Salt and key are unpadded base64, as in the PHC string format. The key is as long as the digest: 32 bytes for SHA-256 and 64 bytes for SHA-512.
 
-- `iterations`: default `100000`. Throws if it isn't a positive integer.
-- `hash`: `"SHA-256"` or `"SHA-512"` (default).
+- `iterations`: default `100000`. Throws if it isn't an integer from 1 to 2^32 - 1 (Web Crypto's limit).
+- `hash`: `"SHA-256"` or `"SHA-512"` (default). Anything else throws.
 
 ### `verify(password, stored)`
 
-Returns `true` when the password matches. The comparison is constant-time. A malformed or unknown string (wrong prefix, bad base64, wrong key length, a salt shorter than 16 bytes) returns `false` instead of throwing. Errors from Web Crypto itself still throw. For example, Cloudflare Workers throws when a stored string has more than 100,000 iterations.
+Returns `true` when the password matches. The comparison is constant-time. A malformed or unknown string (wrong prefix, bad base64, wrong key length, a salt shorter than 16 bytes, more than 2^32 - 1 iterations) returns `false` instead of throwing. Errors from Web Crypto itself still throw. For example, Cloudflare Workers throws when a stored string has more than 100,000 iterations.
+
+Cap the password length (say, 256 characters) before calling `hash` or `verify`: NFKC normalization and PBKDF2 cost grows with it, so an unbounded password is a cheap way to burn server CPU.
 
 ### `needsRehash(stored, options?)`
 
