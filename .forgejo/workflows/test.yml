@@ -15,3 +15,5 @@ jobs:
         with:
           require-lockfile: true
       - run: pnpm check
+      # Examples import each package's dist, so a broken export only shows up after a build.
+      - run: pnpm build && pnpm -r --filter "./examples/**" typecheck
