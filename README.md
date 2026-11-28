@@ -1,6 +1,6 @@
 # mini-auth
 
-Small, zero-dependency auth libraries for Node 24+ and edge runtimes.
+Zero-dependency auth building blocks for Node 24+ and edge runtimes, published as `@tbdhdev/auth-*` on npm. Each package does one job and runs on web-standard APIs only.
 
 | Package                                                 | Description                                             |
 | ------------------------------------------------------- | ------------------------------------------------------- |
