@@ -75,6 +75,11 @@ test("verifyTotp returns the matched step within the window", async () => {
   assert.equal(await verifyTotp(previous, secret, { time, window: 0 }), null);
   assert.equal(await verifyTotp(await totp(secret, { time: time + 60_000 }), secret, { time }), null);
   assert.equal(await verifyTotp("12345", secret, { time }), null);
+  await assert.rejects(verifyTotp("0", secret, { time, digits: 0 }), /digits/);
+  await assert.rejects(verifyTotp(previous, secret, { time, window: -1 }), /window/);
+  await assert.rejects(verifyTotp(previous, secret, { time, period: -30 }), /period/);
+  await assert.rejects(verifyTotp(previous, secret, { time, period: Number.NaN }), /period/);
+  await assert.rejects(totp(secret, { time, period: 0 }), /period/);
 });
 
 test("otpauthUri encodes label and parameters", () => {

@@ -94,6 +94,9 @@ function importKey(secret: string, algorithm: Algorithm): Promise<CryptoKey> {
 async function compute(key: CryptoKey, counter: number, digits: number): Promise<string> {
   if (!Number.isSafeInteger(counter) || counter < 0) throw new Error("counter must be a non-negative integer");
 
+  // RFC 4226 §5.3: at least 6 digits; the 31-bit value has at most 10.
+  if (!Number.isInteger(digits) || digits < 6 || digits > 10) throw new Error("digits must be an integer from 6 to 10");
+
   const message = new DataView(new ArrayBuffer(8));
 
   message.setBigUint64(0, BigInt(counter));
@@ -116,7 +119,14 @@ export async function hotp(secret: string, counter: number, options: HotpOptions
 export async function totp(secret: string, options: TotpOptions = {}): Promise<string> {
   const { period = 30, time = Date.now(), ...rest } = options;
 
+  checkPeriod(period);
+
   return hotp(secret, Math.floor(time / 1000 / period), rest);
+}
+
+function checkPeriod(period: number): void {
+  // A negative or NaN period would make verifyTotp check no steps and quietly return null.
+  if (!(Number.isFinite(period) && period > 0)) throw new Error("period must be a positive number of seconds");
 }
 
 function equal(a: string, b: string): boolean {
@@ -139,6 +149,11 @@ export async function verifyTotp(
   options: VerifyTotpOptions = {},
 ): Promise<number | null> {
   const { window = 1, period = 30, time = Date.now(), algorithm = "SHA-1", digits = 6 } = options;
+
+  if (!Number.isInteger(window) || window < 0) throw new Error("window must be a non-negative integer");
+
+  checkPeriod(period);
+
   const key = await importKey(secret, algorithm);
   const current = Math.floor(time / 1000 / period);
   let matched: number | null = null;
