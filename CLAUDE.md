@@ -17,7 +17,7 @@ Library code (`packages/*/src/`, except tests) must use only web-standard APIs: 
 
 ## Commands
 
-- `pnpm check` (root): format check, lint, then every package's `check` (typecheck, tests, and for mini-oauth the workerd edge test). Run before finishing a change.
+- `pnpm check` (root): format check, lint, then every package's `check` (typecheck, tests, and for mini-oauth and mini-password the workerd edge test). Run before finishing a change.
 - `pnpm format` and `pnpm lint:fix` (root): apply formatting and the blank-line rule.
 - `pnpm --filter <name> <script>`: run one package's script, e.g. `pnpm --filter mini-oauth test`.
 - Release: push a `<package>@<version>` tag, e.g. `mini-oauth@0.2.0`.
