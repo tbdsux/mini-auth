@@ -1,5 +1,5 @@
 import { appendResponseHeader, getRequestHeader } from "@tanstack/react-start/server";
-import { createSession, type Session } from "mini-session";
+import { createSession, type Session } from "@tbdhdev/auth-session";
 
 // shortcut: in-memory, lost on restart; store users in a database, with the TOTP secret encrypted at rest.
 export const users = new Map<

@@ -1,17 +1,17 @@
 # mini-auth
 
-pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes. Each package lives in `packages/<name>`; dependencies are dev-only. Format and lint tooling live at the root; each package has its own `tsconfig.json`, build and tests.
+pnpm monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes. Each package lives in `packages/<name>` and is published as `@tbdhdev/auth-<name>`; dependencies are dev-only. Format and lint tooling live at the root; each package has its own `tsconfig.json`, build and tests.
 
-- `packages/mini-oauth`: OAuth2 / OpenID Connect client.
-- `packages/mini-otp`: HOTP / TOTP one-time passwords and recovery codes.
-- `packages/mini-passkey`: WebAuthn (passkey) relying-party verification.
-- `packages/mini-jwt`: JWT sign / verify and remote JWKS.
-- `packages/mini-session`: stateless encrypted session cookies.
-- `packages/mini-password`: PBKDF2 password hashing via Web Crypto.
-- `packages/mini-magic-link`: single-use, expiring login tokens for magic links and email codes.
-- `packages/mini-oidc-provider`: OpenID Connect provider (authorization server).
+- `packages/oauth`: OAuth2 / OpenID Connect client.
+- `packages/otp`: HOTP / TOTP one-time passwords and recovery codes.
+- `packages/passkey`: WebAuthn (passkey) relying-party verification.
+- `packages/jwt`: JWT sign / verify and remote JWKS.
+- `packages/session`: stateless encrypted session cookies.
+- `packages/password`: PBKDF2 password hashing via Web Crypto.
+- `packages/magic-link`: single-use, expiring login tokens for magic links and email codes.
+- `packages/oidc-provider`: OpenID Connect provider (authorization server).
 
-mini-oauth verifies id_tokens with mini-jwt by importing its source by relative path (`../../mini-jwt/src/index.ts`): tsdown inlines it, so the published package keeps zero dependencies, and tests and typecheck need no build. Keep mini-jwt types out of mini-oauth's public API.
+The oauth package verifies id_tokens with the jwt package by importing its source by relative path (`../../jwt/src/index.ts`): tsdown inlines it, so the published package keeps zero dependencies, and tests and typecheck need no build. Keep jwt types out of the oauth package's public API.
 
 `examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start). They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
 
@@ -19,10 +19,10 @@ Library code (`packages/*/src/`, except tests) must use only web-standard APIs: 
 
 ## Commands
 
-- `pnpm check` (root): format check, lint, then every package's `check` (typecheck, tests, and for mini-oauth and mini-password the workerd edge test). Run before finishing a change.
+- `pnpm check` (root): format check, lint, then every package's `check` (typecheck, tests, and for oauth and password the workerd edge test). Run before finishing a change.
 - `pnpm format` and `pnpm lint:fix` (root): apply formatting and the blank-line rule.
-- `pnpm --filter <name> <script>`: run one package's script, e.g. `pnpm --filter mini-oauth test`.
-- Release: push a `<package>@<version>` tag, e.g. `mini-oauth@0.2.0`.
+- `pnpm --filter <name> <script>`: run one package's script, e.g. `pnpm --filter @tbdhdev/auth-oauth test`.
+- Release: push a `<folder>@<version>` tag, e.g. `oauth@0.2.0` publishes `@tbdhdev/auth-oauth`.
 
 ## Code style
 

@@ -1,7 +1,7 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { generateRecoveryCodes, generateSecret, otpauthUri, verifyTotp } from "mini-otp";
-import { hash, verify } from "mini-password";
+import { generateRecoveryCodes, generateSecret, otpauthUri, verifyTotp } from "@tbdhdev/auth-otp";
+import { hash, verify } from "@tbdhdev/auth-password";
 import QRCode from "qrcode";
 import { useState } from "react";
 import { clearCookie, enrol, readCookie, session, users, writeCookie } from "../auth.server";
@@ -18,7 +18,7 @@ const startEnrol = createServerFn({ method: "POST" })
     if (users.has(name)) throw new Error("That name is taken");
 
     const secret = generateSecret();
-    const qr = await QRCode.toDataURL(otpauthUri({ secret, issuer: "mini-otp example", account: name }));
+    const qr = await QRCode.toDataURL(otpauthUri({ secret, issuer: "@tbdhdev/auth-otp example", account: name }));
 
     await writeCookie(enrol, { name, secret });
 

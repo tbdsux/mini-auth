@@ -1,4 +1,4 @@
-import { nextSession } from "mini-session/next";
+import { nextSession } from "@tbdhdev/auth-session/next";
 import { cookies } from "next/headers";
 
 interface Login {

@@ -1,5 +1,5 @@
-import { GitHubClient } from "mini-oauth/providers/github";
-import { createSession } from "mini-session";
+import { GitHubClient } from "@tbdhdev/auth-oauth/providers/github";
+import { createSession } from "@tbdhdev/auth-session";
 import { headers } from "next/headers";
 
 export interface Session {

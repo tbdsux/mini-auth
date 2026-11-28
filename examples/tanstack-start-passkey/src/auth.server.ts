@@ -1,6 +1,6 @@
 import { appendResponseHeader, getRequestHeader } from "@tanstack/react-start/server";
-import type { Credential } from "mini-passkey";
-import { createSession, type Session } from "mini-session";
+import type { Credential } from "@tbdhdev/auth-passkey";
+import { createSession, type Session } from "@tbdhdev/auth-session";
 
 // The browser checks the passkey against this exact origin; rpId is its host name.
 export const ORIGIN = process.env.ORIGIN || "http://localhost:3000";

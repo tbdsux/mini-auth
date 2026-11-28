@@ -1,4 +1,4 @@
-import { OAuth2Error } from "mini-oauth";
+import { OAuth2Error } from "@tbdhdev/auth-oauth";
 import { github, oauthChecks, type Session, session } from "../../lib/auth";
 
 export async function GET(request: Request) {

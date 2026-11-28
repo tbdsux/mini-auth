@@ -6,7 +6,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "mini-passkey + TanStack Start" },
+      { title: "@tbdhdev/auth-passkey + TanStack Start" },
     ],
     links: [{ rel: "stylesheet", href: css }],
   }),
@@ -21,7 +21,7 @@ function Root() {
       </head>
       <body>
         <main>
-          <h1>mini-passkey</h1>
+          <h1>@tbdhdev/auth-passkey</h1>
           <Outlet />
         </main>
         <Scripts />

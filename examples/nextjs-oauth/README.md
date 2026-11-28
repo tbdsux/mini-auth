@@ -1,6 +1,6 @@
 # nextjs-oauth
 
-[mini-oauth](../../packages/mini-oauth) in a Next.js app: "Sign in with GitHub". [mini-session](../../packages/mini-session) keeps you signed in.
+[@tbdhdev/auth-oauth](../../packages/oauth) in a Next.js app: "Sign in with GitHub". [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
 
 ## Run
 

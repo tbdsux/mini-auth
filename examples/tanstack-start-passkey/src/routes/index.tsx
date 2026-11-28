@@ -7,7 +7,7 @@ import {
   registrationOptions,
   verifyAuthentication,
   verifyRegistration,
-} from "mini-passkey";
+} from "@tbdhdev/auth-passkey";
 import { useState } from "react";
 import {
   clearCookie,
@@ -30,7 +30,7 @@ const startRegistration = createServerFn({ method: "POST" })
     if (!name || name.length > 64) throw new Error("Enter a name of 1 to 64 characters");
 
     const userId = crypto.randomUUID();
-    const options = registrationOptions({ rpId, rpName: "mini-passkey example", user: { id: userId, name } });
+    const options = registrationOptions({ rpId, rpName: "@tbdhdev/auth-passkey example", user: { id: userId, name } });
 
     openChallenges.add(options.challenge);
     await writeCookie(registrationChallenge, { challenge: options.challenge, userId, name });

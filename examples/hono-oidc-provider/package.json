@@ -9,10 +9,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.0",
-    "mini-oauth": "workspace:*",
-    "mini-oidc-provider": "workspace:*",
-    "mini-session": "workspace:*"
+    "@tbdhdev/auth-oauth": "workspace:*",
+    "@tbdhdev/auth-oidc-provider": "workspace:*",
+    "@tbdhdev/auth-session": "workspace:*",
+    "hono": "^4.13.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
