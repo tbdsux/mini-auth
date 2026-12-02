@@ -1,5 +1,5 @@
 {
-  "name": "mini-auth",
+  "name": "@tbdhdev/auth",
   "private": true,
   "type": "module",
   "scripts": {

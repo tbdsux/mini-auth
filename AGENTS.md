@@ -1,4 +1,4 @@
-# mini-auth
+# @tbdhdev/auth
 
 Monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes. Each package lives in `packages/<name>` and is published as `@tbdhdev/auth-<name>`; dependencies are dev-only. Format and lint tooling live at the root; each package has its own `tsconfig.json`, build and tests.
 
