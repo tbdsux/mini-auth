@@ -322,6 +322,37 @@ test("client_credentials: an access token only, within the client's scopes", asy
   }
 });
 
+test("revoke: refresh tokens only, and only by the client they were issued to", async () => {
+  const { fetch, client } = setup([await generateKey("ES256", "k1")]);
+  const web = client("web", "s3cret:+&");
+  const { url, state, codeVerifier, nonce } = await web.authorize({ redirectUri, scopes: ["openid"] });
+  const tokens = await web.callback((await authorize(fetch, url)).location, {
+    redirectUri,
+    state,
+    codeVerifier,
+    nonce,
+  });
+
+  // Another client's attempt fails and leaves the token usable.
+  await assert.rejects(client("spa").revoke(tokens.refreshToken!), { code: "invalid_grant" });
+
+  const { refreshToken } = await web.refresh(tokens);
+
+  await assert.rejects(web.revoke(tokens.accessToken, "access_token"), { code: "unsupported_token_type" });
+  await web.revoke(refreshToken!, "refresh_token");
+  await assert.rejects(web.refresh(refreshToken!), { code: "invalid_grant" });
+
+  // Revoking again, or an unknown token, still succeeds (RFC 7009 §2.2).
+  await web.revoke(refreshToken!);
+  await web.revoke("unknown");
+
+  await assert.rejects(client("web", "wrong").revoke("unknown"), { code: "invalid_client" });
+
+  const missing = await fetch(`${issuer}/revoke`, { method: "POST", headers: basic("web", "s3cret%3A%2B%26") });
+
+  assert.equal((await missing.json()).error, "invalid_request");
+});
+
 test("rejects unsupported keys", async () => {
   const { privateKey } = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const ed = { ...(await crypto.subtle.exportKey("jwk", privateKey)), kid: "ed" };

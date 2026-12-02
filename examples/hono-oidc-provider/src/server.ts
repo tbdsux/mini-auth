@@ -68,7 +68,7 @@ const provider = new OidcProvider({
 
 const app = new Hono();
 
-// The provider: discovery, /authorize, /token, /jwks and /userinfo under the issuer's path.
+// The provider: discovery, /authorize, /token, /revoke, /jwks and /userinfo under the issuer's path.
 app.all("/oidc/*", (c) => provider.handle(c.req.raw));
 
 // The identity provider's own login page, which /authorize sends signed-out users to.

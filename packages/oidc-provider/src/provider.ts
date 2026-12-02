@@ -110,6 +110,8 @@ export class OidcProvider {
 
     if (route === "/token" && method === "POST") return this.#token(request);
 
+    if (route === "/revoke" && method === "POST") return this.#revoke(request);
+
     if (route === "/userinfo" && (method === "GET" || method === "POST")) return this.#userinfo(request);
 
     return new Response("Not found", { status: 404 });
@@ -123,6 +125,7 @@ export class OidcProvider {
       issuer,
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
+      revocation_endpoint: `${issuer}/revoke`,
       userinfo_endpoint: `${issuer}/userinfo`,
       jwks_uri: `${issuer}/jwks`,
       scopes_supported: this.#scopes,
@@ -132,6 +135,7 @@ export class OidcProvider {
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: [...new Set(this.options.keys.map(algOf))],
       token_endpoint_auth_methods_supported: AUTH_METHODS,
+      revocation_endpoint_auth_methods_supported: AUTH_METHODS,
       code_challenge_methods_supported: ["S256"],
       authorization_response_iss_parameter_supported: true,
     };
@@ -277,6 +281,37 @@ export class OidcProvider {
       "unsupported_grant_type",
       "Only authorization_code, refresh_token and client_credentials are supported",
     );
+  }
+
+  /** RFC 7009. Deletes refresh tokens; access tokens are stateless JWTs, so they cannot be revoked. */
+  async #revoke(request: Request): Promise<Response> {
+    const body = new URLSearchParams(await request.text());
+    const client = await this.#authenticateClient(request, body);
+
+    if (client instanceof Response) return client;
+
+    const token = body.get("token");
+
+    if (!token) return oauthError("invalid_request", "token is required");
+
+    // token_type_hint is ignored, which RFC 7009 §2.1 allows: every token is looked up as a refresh token.
+    const id = await hash(token);
+    const grant = await this.options.store.takeRefreshToken(id);
+
+    if (grant && grant.clientId !== client.clientId) {
+      // Only the client it was issued to may revoke it (RFC 7009 §2.1); it was already taken, so put it back.
+      await this.options.store.saveRefreshToken(id, grant);
+
+      return oauthError("invalid_grant", "The token was issued to another client");
+    }
+
+    // Refresh tokens are base64url and never contain a dot; a JWT does.
+    if (!grant && token.includes(".")) {
+      return oauthError("unsupported_token_type", "Access tokens expire on their own; revoke the refresh token");
+    }
+
+    // RFC 7009 §2.2: an unknown, expired or already revoked token is also a success.
+    return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
   }
 
   /** RFC 6749 §2.3: authenticates the client with HTTP Basic, form params, or just a client_id (public clients). */

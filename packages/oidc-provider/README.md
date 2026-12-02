@@ -49,6 +49,7 @@ export default { fetch: (request: Request) => provider.handle(request) };
 | `{issuer}/.well-known/openid-configuration` | GET       |
 | `{issuer}/authorize`                        | GET, POST |
 | `{issuer}/token`                            | POST      |
+| `{issuer}/revoke`                           | POST      |
 | `{issuer}/jwks`                             | GET       |
 | `{issuer}/userinfo`                         | GET, POST |
 
@@ -105,17 +106,21 @@ console.log(JSON.stringify(jwk)); // store as OIDC_SIGNING_KEY
 - **access token**: a JWT (RFC 9068, `typ: at+jwt`) with `iss`, `sub`, `aud` (the issuer), `client_id`, `scope`, `jti`. `/userinfo` accepts it; your own APIs can verify it against `/jwks`. It is stateless, so it stays valid until `exp` even after the refresh token is gone. From the client credentials grant, `sub` is the `client_id`, and it comes alone: no refresh token or id_token.
 - **refresh token**: opaque, always issued for users, single-use. Each refresh returns a new one carrying the original scopes; the request may narrow the access token's `scope`, never widen it. An absent or empty `scope` keeps the original grant. `offline_access` is accepted (by default) but changes nothing, so clients that ask for it work.
 
+## Revocation
+
+`/revoke` (RFC 7009) deletes a refresh token, authenticating the client the same way as `/token`. Only the client a token was issued to may revoke it; another client gets `invalid_grant` and the token stays valid. Unknown, expired and already revoked tokens answer 200, as the RFC requires. Access tokens are stateless JWTs and cannot be revoked: they answer `unsupported_token_type` and expire on their own, so keep `accessTokenTtl` short. `token_type_hint` is ignored.
+
 ## Errors
 
-`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `invalid_request` (400). A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
+`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` and `/revoke` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `unsupported_token_type`, `invalid_request` (400). A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
 
 ## Not supported
 
 - Implicit and hybrid flows (`response_type` other than `code`), `response_mode` other than `query`.
 - Dynamic client registration, consent screens, SAML.
 - `prompt` (including `prompt=none` silent sign-in), `max_age`, `login_hint`, `acr`: they reach your `authenticate` hook in the request URL; the provider does not act on them.
-- Request objects (JAR, PAR), `private_key_jwt` and mTLS client auth, token revocation and introspection, RP-initiated logout.
-- Limiting which scopes a user-facing client may request.
+- Request objects (JAR, PAR), `private_key_jwt` and mTLS client auth, token introspection, RP-initiated logout.
+- Revoking access tokens (see "Revocation"), and limiting which scopes a user-facing client may request.
 - Revoking tokens issued from a reused code or refresh token (they are only refused).
 - CORS headers: browser apps calling `/token` or `/userinfo` cross-origin need you to add them around `handle`.
 
