@@ -13,6 +13,11 @@ export interface Client {
   redirectUris: string[];
   /** Defaults to `client_secret_basic` with a secret, `none` without. */
   tokenEndpointAuthMethod?: ClientAuthMethod;
+  /**
+   * Scopes this client may get with the client_credentials grant (machine-to-machine, RFC 6749 §4.4).
+   * Omit to refuse the grant. Needs a confidential client; `openid` is never granted, as there is no user.
+   */
+  clientCredentialsScopes?: string[];
 }
 
 /** What a user granted a client: stored behind refresh tokens, and the base of an authorization code. */
@@ -123,7 +128,7 @@ export class OidcProvider {
       scopes_supported: this.#scopes,
       response_types_supported: ["code"],
       response_modes_supported: ["query"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
+      grant_types_supported: ["authorization_code", "refresh_token", "client_credentials"],
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: [...new Set(this.options.keys.map(algOf))],
       token_endpoint_auth_methods_supported: AUTH_METHODS,
@@ -167,7 +172,7 @@ export class OidcProvider {
       return fail("unsupported_response_type", "Only response_type=code is supported");
     }
 
-    const scopes = [...new Set(params.get("scope")?.split(" ").filter(Boolean))];
+    const scopes = parseScope(params.get("scope"));
     const unknown = scopes.filter((scope) => !this.#scopes.includes(scope));
 
     if (unknown.length) return fail("invalid_scope", `Unsupported scope: ${unknown.join(" ")}`);
@@ -233,7 +238,7 @@ export class OidcProvider {
       }
 
       // RFC 6749 §6: a refresh may narrow the scopes, never widen them.
-      const requested = [...new Set(body.get("scope")?.split(" ").filter(Boolean))];
+      const requested = parseScope(body.get("scope"));
 
       if (requested.some((scope) => !grant.scopes.includes(scope))) {
         // The token was already taken; put it back so a bad scope does not log the user out.
@@ -246,7 +251,32 @@ export class OidcProvider {
       return this.#issueTokens(grant, requested.length ? requested : grant.scopes);
     }
 
-    return oauthError("unsupported_grant_type", "Only authorization_code and refresh_token are supported");
+    if (grantType === "client_credentials") {
+      const allowed = client.clientCredentialsScopes;
+
+      // RFC 6749 §4.4: confidential clients only, and only those registered for it.
+      if (!allowed || authMethodOf(client) === "none") {
+        return oauthError("unauthorized_client", "This client may not use the client_credentials grant");
+      }
+
+      const requested = parseScope(body.get("scope"));
+      const scopes = requested.length ? requested : allowed;
+
+      // No user, so no openid: it would mint an id_token and open /userinfo with the client as the user.
+      if (scopes.includes("openid") || scopes.some((scope) => !allowed.includes(scope))) {
+        return oauthError("invalid_scope", "Requested scopes exceed what this client may get");
+      }
+
+      // RFC 9068 §2.2: the client is the subject. RFC 6749 §4.4.3: no refresh token.
+      const tokens = await this.#accessToken(client.clientId, client.clientId, scopes.join(" "), seconds());
+
+      return Response.json(tokens, { headers: { "cache-control": "no-store" } });
+    }
+
+    return oauthError(
+      "unsupported_grant_type",
+      "Only authorization_code, refresh_token and client_credentials are supported",
+    );
   }
 
   /** RFC 6749 §2.3: authenticates the client with HTTP Basic, form params, or just a client_id (public clients). */
@@ -267,7 +297,7 @@ export class OidcProvider {
     }
 
     const client = clientId ? await this.options.store.getClient(clientId) : undefined;
-    const expected = client?.tokenEndpointAuthMethod ?? (client?.clientSecret ? "client_secret_basic" : "none");
+    const expected = client && authMethodOf(client);
     const valid =
       client &&
       method === expected &&
@@ -282,13 +312,10 @@ export class OidcProvider {
     return client;
   }
 
-  async #issueTokens(grant: Grant, scopes: string[], nonce?: string): Promise<Response> {
-    const { issuer, accessTokenTtl = 3600, refreshTokenTtl = 30 * 86400, store } = this.options;
+  /** The access token part of a token response. */
+  async #accessToken(sub: string, clientId: string, scope: string, now: number) {
+    const { issuer, accessTokenTtl = 3600 } = this.options;
     const [key] = await this.#importedKeys();
-    const now = seconds();
-    const { clientId, sub, authTime } = grant;
-    const scope = scopes.join(" ");
-    const refreshToken = randomToken();
 
     const accessToken = await signJwt(
       key!,
@@ -305,6 +332,17 @@ export class OidcProvider {
       "at+jwt", // RFC 9068
     );
 
+    return { access_token: accessToken, token_type: "Bearer", expires_in: accessTokenTtl, scope };
+  }
+
+  async #issueTokens(grant: Grant, scopes: string[], nonce?: string): Promise<Response> {
+    const { issuer, refreshTokenTtl = 30 * 86400, store } = this.options;
+    const [key] = await this.#importedKeys();
+    const now = seconds();
+    const { clientId, sub, authTime } = grant;
+    const access = await this.#accessToken(sub, clientId, scopes.join(" "), now);
+    const refreshToken = randomToken();
+
     // The new refresh token keeps the full original grant, even when this access token is narrower.
     await store.saveRefreshToken(await hash(refreshToken), {
       clientId,
@@ -314,13 +352,7 @@ export class OidcProvider {
       expiresAt: now + refreshTokenTtl,
     });
 
-    const body: Record<string, unknown> = {
-      access_token: accessToken,
-      token_type: "Bearer",
-      expires_in: accessTokenTtl,
-      refresh_token: refreshToken,
-      scope,
-    };
+    const body: Record<string, unknown> = { ...access, refresh_token: refreshToken };
 
     if (scopes.includes("openid")) {
       const claims = (await this.options.claims?.(sub, scopes)) ?? {};
@@ -331,7 +363,7 @@ export class OidcProvider {
         sub,
         aud: clientId,
         iat: now,
-        exp: now + accessTokenTtl,
+        exp: now + access.expires_in,
         auth_time: authTime,
         nonce,
       });
@@ -398,6 +430,15 @@ function parseBasic(header: string): [string, string] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** A space-separated `scope` parameter, without duplicates or empty entries. */
+function parseScope(value: string | null): string[] {
+  return [...new Set(value?.split(" ").filter(Boolean))];
+}
+
+function authMethodOf(client: Client): ClientAuthMethod {
+  return client.tokenEndpointAuthMethod ?? (client.clientSecret ? "client_secret_basic" : "none");
 }
 
 function formDecode(value: string): string {

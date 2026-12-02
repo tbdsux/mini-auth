@@ -4,7 +4,7 @@ Minimal, storage-agnostic OpenID Connect provider (authorization server) for Nod
 
 You bring the storage and the login page; the library handles the protocol.
 
-Opinions: authorization code flow only, PKCE (S256) required for every client, `redirect_uri` must match a registered one exactly, auth codes are single-use and live 60 seconds, refresh tokens rotate on every use, and tokens and codes are stored only as SHA-256 hashes.
+Opinions: authorization code flow for users (plus client credentials for machine-to-machine), PKCE (S256) required for every client, `redirect_uri` must match a registered one exactly, auth codes are single-use and live 60 seconds, refresh tokens rotate on every use, and tokens and codes are stored only as SHA-256 hashes.
 
 ## Setup
 
@@ -64,10 +64,14 @@ const clients = [
   { clientId: "wiki", clientSecret: "...", redirectUris: [...], tokenEndpointAuthMethod: "client_secret_post" },
   // Public (SPA, mobile): no secret, PKCE alone.
   { clientId: "mobile", redirectUris: ["com.example.app:/callback"] },
+  // Machine-to-machine: a backend job that calls your APIs as itself, with no user.
+  { clientId: "billing", clientSecret: "...", redirectUris: [], clientCredentialsScopes: ["invoices:read"] },
 ];
 ```
 
 A client must use the auth method it is registered with. Secrets are compared in constant time.
+
+Only clients with `clientCredentialsScopes` may use the client credentials grant, and only if they are confidential (not `tokenEndpointAuthMethod: "none"`). They may request any of those scopes, and get all of them when they send no `scope`; `openid` is always refused, as there is no user. These scopes need not be in the provider's `scopes`. With [@tbdhdev/auth-oauth](../oauth): `await client.clientCredentials({ scopes: ["invoices:read"] })`.
 
 ## Storage
 
@@ -98,12 +102,12 @@ console.log(JSON.stringify(jwk)); // store as OIDC_SIGNING_KEY
 ## Tokens
 
 - **id_token**: `iss`, `sub`, `aud` (the client), `iat`, `exp`, `auth_time`, `nonce` (when sent), plus your `claims`. Issued when `openid` is granted, on both code and refresh grants.
-- **access token**: a JWT (RFC 9068, `typ: at+jwt`) with `iss`, `sub`, `aud` (the issuer), `client_id`, `scope`, `jti`. `/userinfo` accepts it; your own APIs can verify it against `/jwks`. It is stateless, so it stays valid until `exp` even after the refresh token is gone.
-- **refresh token**: opaque, always issued, single-use. Each refresh returns a new one carrying the original scopes; the request may narrow the access token's `scope`, never widen it. An absent or empty `scope` keeps the original grant. `offline_access` is accepted (by default) but changes nothing, so clients that ask for it work.
+- **access token**: a JWT (RFC 9068, `typ: at+jwt`) with `iss`, `sub`, `aud` (the issuer), `client_id`, `scope`, `jti`. `/userinfo` accepts it; your own APIs can verify it against `/jwks`. It is stateless, so it stays valid until `exp` even after the refresh token is gone. From the client credentials grant, `sub` is the `client_id`, and it comes alone: no refresh token or id_token.
+- **refresh token**: opaque, always issued for users, single-use. Each refresh returns a new one carrying the original scopes; the request may narrow the access token's `scope`, never widen it. An absent or empty `scope` keeps the original grant. `offline_access` is accepted (by default) but changes nothing, so clients that ask for it work.
 
 ## Errors
 
-`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unsupported_grant_type`, `invalid_request` (400). A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
+`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `invalid_request` (400). A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
 
 ## Not supported
 
@@ -111,6 +115,7 @@ console.log(JSON.stringify(jwk)); // store as OIDC_SIGNING_KEY
 - Dynamic client registration, consent screens, SAML.
 - `prompt` (including `prompt=none` silent sign-in), `max_age`, `login_hint`, `acr`: they reach your `authenticate` hook in the request URL; the provider does not act on them.
 - Request objects (JAR, PAR), `private_key_jwt` and mTLS client auth, token revocation and introspection, RP-initiated logout.
+- Limiting which scopes a user-facing client may request.
 - Revoking tokens issued from a reused code or refresh token (they are only refused).
 - CORS headers: browser apps calling `/token` or `/userinfo` cross-origin need you to add them around `handle`.
 

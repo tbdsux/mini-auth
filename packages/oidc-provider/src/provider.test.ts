@@ -13,6 +13,20 @@ const clients: Client[] = [
   { clientId: "spa", redirectUris: [redirectUri] },
   // An unset env var: an empty secret must never authenticate.
   { clientId: "blank", clientSecret: "", redirectUris: [redirectUri], tokenEndpointAuthMethod: "client_secret_basic" },
+  {
+    clientId: "worker",
+    clientSecret: "w",
+    redirectUris: [],
+    clientCredentialsScopes: ["invoices:read", "invoices:write"],
+  },
+  // Has a secret but authenticates without it, so it is a public client.
+  {
+    clientId: "public-worker",
+    clientSecret: "x",
+    redirectUris: [],
+    tokenEndpointAuthMethod: "none",
+    clientCredentialsScopes: ["invoices:read"],
+  },
 ];
 
 async function generateKey(alg: "ES256" | "RS256", kid: string): Promise<SigningJwk> {
@@ -281,6 +295,31 @@ test("userinfo rejects missing, forged and non-openid tokens", async () => {
 
   assert.equal(res.status, 403);
   assert.equal(tokens.idToken, undefined);
+});
+
+test("client_credentials: an access token only, within the client's scopes", async () => {
+  const { client } = setup([await generateKey("ES256", "k1")]);
+  const worker = client("worker", "w");
+  const tokens = await worker.clientCredentials({ scopes: ["invoices:read"] });
+  const claims = JSON.parse(Buffer.from(tokens.accessToken.split(".")[1]!, "base64url").toString());
+
+  assert.deepEqual(tokens.scopes, ["invoices:read"]);
+  assert.equal(tokens.refreshToken, undefined);
+  assert.equal(tokens.idToken, undefined);
+  assert.equal(claims.sub, "worker");
+  assert.equal(claims.client_id, "worker");
+
+  // No scope asks for every scope the client may get.
+  assert.deepEqual((await worker.clientCredentials()).scopes, ["invoices:read", "invoices:write"]);
+
+  for (const scopes of [["admin"], ["openid"]]) {
+    await assert.rejects(worker.clientCredentials({ scopes }), { code: "invalid_scope" });
+  }
+
+  // Not registered for the grant, or not confidential.
+  for (const other of [client("web", "s3cret:+&"), client("public-worker")]) {
+    await assert.rejects(other.clientCredentials(), { code: "unauthorized_client" });
+  }
 });
 
 test("rejects unsupported keys", async () => {
