@@ -9,6 +9,7 @@ Monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes
 - `packages/session`: stateless encrypted session cookies.
 - `packages/password`: PBKDF2 password hashing via Web Crypto, and breached-password checks (Have I Been Pwned).
 - `packages/magic-link`: single-use, expiring login tokens for magic links and email codes.
+- `packages/csrf`: CSRF protection from the `Sec-Fetch-Site` and `Origin` headers, no tokens.
 - `packages/oidc-provider`: OpenID Connect provider (authorization server).
 - `packages/core`: internal workspace package (`private`, never published to npm). Shared helpers: base64url encode / strict decode, `sha256`, `randomToken`, `timingSafeEqual`, `isObject`. Use these instead of writing new copies.
 

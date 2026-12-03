@@ -12,6 +12,7 @@ Zero-dependency auth building blocks for Node 24+ and edge runtimes, published a
 | [`@tbdhdev/auth-otp`](packages/otp)                     | HOTP / TOTP one-time passwords and recovery codes       |
 | [`@tbdhdev/auth-passkey`](packages/passkey)             | WebAuthn (passkey) relying-party verification           |
 | [`@tbdhdev/auth-magic-link`](packages/magic-link)       | Single-use login tokens for magic links and email codes |
+| [`@tbdhdev/auth-csrf`](packages/csrf)                   | CSRF protection from Fetch Metadata and Origin headers  |
 
 [`examples/`](examples) has a small app for each, in Express, Hono, Next.js and TanStack Start.
 
