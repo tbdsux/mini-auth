@@ -9,6 +9,11 @@ export interface HashOptions {
   hash?: PasswordHashAlgorithm;
 }
 
+export interface PwnedOptions {
+  /** Defaults to the global `fetch`. Pass your own to add a timeout. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
 export const DEFAULT_ITERATIONS = 100_000;
 
 export const DEFAULT_HASH: PasswordHashAlgorithm = "SHA-512";
@@ -53,6 +58,37 @@ export function needsRehash(stored: string, options: HashOptions = {}): boolean 
   const parsed = parse(stored);
 
   return !parsed || parsed.iterations !== iterations || parsed.algorithm !== algorithm;
+}
+
+/**
+ * True when `password` is in Have I Been Pwned's breach corpus. Sends only the first 5 hex characters of its SHA-1
+ * (k-anonymity range API). Throws when the API fails, so you choose whether to fail open.
+ */
+export async function isPwned(password: string, options: PwnedOptions = {}): Promise<boolean> {
+  const fetchFn = options.fetch ?? fetch;
+  // Not NFKC-normalized like `hash`: the corpus holds passwords as they leaked.
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password)));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+  const suffix = hex.slice(5);
+
+  // Padding adds fake zero-count entries, so the response size doesn't hint at which prefix was asked for.
+  const res = await fetchFn(`https://api.pwnedpasswords.com/range/${hex.slice(0, 5)}`, {
+    headers: { "add-padding": "true" },
+    redirect: "manual",
+  });
+
+  if (!res.ok) throw new Error(`Pwned Passwords API answered ${res.status}`);
+
+  // One "SUFFIX:COUNT" per line.
+  for (const line of (await res.text()).split("\n")) {
+    const [candidate, count] = line.trim().split(":");
+
+    if (candidate === suffix && Number(count) > 0) return true;
+  }
+
+  return false;
 }
 
 async function derive(

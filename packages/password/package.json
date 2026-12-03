@@ -1,7 +1,7 @@
 {
   "name": "@tbdhdev/auth-password",
   "version": "0.1.0",
-  "description": "Zero-dependency PBKDF2 password hashing for Node 24+ and edge runtimes",
+  "description": "Zero-dependency PBKDF2 password hashing and breached-password checks for Node 24+ and edge runtimes",
   "homepage": "https://git.tbdh.app/tbdsux/mini-oauth/src/branch/main/packages/password",
   "license": "MIT",
   "repository": {

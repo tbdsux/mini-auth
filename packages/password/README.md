@@ -1,6 +1,6 @@
 # @tbdhdev/auth-password
 
-Zero-dependency password hashing for Node 24+ and edge runtimes, built only on Web Crypto (`crypto.subtle`) PBKDF2.
+Zero-dependency password hashing for Node 24+ and edge runtimes, built only on Web Crypto (`crypto.subtle`) PBKDF2, plus a check against passwords leaked in data breaches.
 
 ## Why PBKDF2
 
@@ -36,6 +36,24 @@ Cap the password length (say, 256 characters) before calling `hash` or `verify`:
 ### `needsRehash(stored, options?)`
 
 Returns `true` when `stored` was hashed with a different iteration count or hash than `options` (same defaults as `hash`), or is malformed. Call it after a successful `verify` and store a fresh `hash` when it is `true`. This is how you raise iterations later, or change the hash, without forcing password resets.
+
+### `isPwned(password, options?)`
+
+Returns `true` when the password is in [Have I Been Pwned](https://haveibeenpwned.com/Passwords)'s Pwned Passwords breach corpus. NIST SP 800-63B says to refuse such passwords, so call it when a password is set or changed (not on every login):
+
+```ts
+import { isPwned } from "@tbdhdev/auth-password";
+
+if (await isPwned(password)) return error("This password appeared in a data breach. Choose another one.");
+```
+
+The password never leaves your server: only the first 5 hex characters of its SHA-1 are sent (the k-anonymity range API), with `Add-Padding` so the response size doesn't hint at them either. The password is checked as typed, without the NFKC normalization `hash` applies, because the corpus holds passwords as they leaked.
+
+It throws when the API can't be reached or answers with an error (including a redirect, which is never followed). Catch it and decide whether to let the password through (fail open) or refuse it. There is no timeout by default; pass `fetch` to add one:
+
+```ts
+await isPwned(password, { fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(2000) }) });
+```
 
 ## Unicode normalization
 

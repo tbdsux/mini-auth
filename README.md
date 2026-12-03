@@ -8,7 +8,7 @@ Zero-dependency auth building blocks for Node 24+ and edge runtimes, published a
 | [`@tbdhdev/auth-oidc-provider`](packages/oidc-provider) | OpenID Connect provider (authorization server)          |
 | [`@tbdhdev/auth-jwt`](packages/jwt)                     | JWT sign / verify and remote JWKS                       |
 | [`@tbdhdev/auth-session`](packages/session)             | Stateless encrypted session cookies                     |
-| [`@tbdhdev/auth-password`](packages/password)           | PBKDF2 password hashing                                 |
+| [`@tbdhdev/auth-password`](packages/password)           | PBKDF2 password hashing and breached-password checks    |
 | [`@tbdhdev/auth-otp`](packages/otp)                     | HOTP / TOTP one-time passwords and recovery codes       |
 | [`@tbdhdev/auth-passkey`](packages/passkey)             | WebAuthn (passkey) relying-party verification           |
 | [`@tbdhdev/auth-magic-link`](packages/magic-link)       | Single-use login tokens for magic links and email codes |

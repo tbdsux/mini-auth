@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { pbkdf2Sync } from "node:crypto";
 import { test } from "node:test";
-import { hash, needsRehash, verify } from "./index.ts";
+import { hash, isPwned, needsRehash, verify } from "./index.ts";
 
 // Low iterations keep the suite fast; the default is covered once.
 const fast = { iterations: 1000 };
@@ -82,4 +82,31 @@ test("needsRehash flags other iterations, another hash, or a malformed string", 
   assert.equal(needsRehash(stored), true); // defaults: 100,000 and SHA-512
   assert.equal(needsRehash(await hash("pw")), false);
   assert.equal(needsRehash("garbage"), true);
+});
+
+// SHA-1("password") is 5BAA6 + this suffix.
+const PASSWORD_SUFFIX = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
+
+test("isPwned sends only a 5-character SHA-1 prefix and matches the suffix", async () => {
+  const requests: [string, RequestInit][] = [];
+
+  const fetch = async (url: string, init: RequestInit) => {
+    requests.push([url, init]);
+
+    return new Response(`0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n${PASSWORD_SUFFIX}:52256179\r\n`);
+  };
+
+  assert.equal(await isPwned("password", { fetch }), true);
+  assert.deepEqual(requests[0], [
+    "https://api.pwnedpasswords.com/range/5BAA6",
+    { headers: { "add-padding": "true" }, redirect: "manual" },
+  ]);
+  assert.equal(await isPwned("correct horse battery staple", { fetch }), false);
+});
+
+test("isPwned ignores zero-count padding entries and throws on API errors", async () => {
+  assert.equal(await isPwned("password", { fetch: async () => new Response(`${PASSWORD_SUFFIX}:0\r\n`) }), false);
+  await assert.rejects(isPwned("password", { fetch: async () => new Response("", { status: 503 }) }), /503/);
+  // A redirect is not followed: with `redirect: "manual"` it is a non-ok response.
+  await assert.rejects(isPwned("password", { fetch: async () => new Response(null, { status: 302 }) }), /302/);
 });
