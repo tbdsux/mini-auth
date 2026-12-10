@@ -255,6 +255,43 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  examples/hono-identity-provider:
+    dependencies:
+      '@hono/node-server':
+        specifier: ^2.1.11
+        version: 2.1.11(hono@4.13.22)
+      '@tbdhdev/auth-csrf':
+        specifier: workspace:*
+        version: link:../../packages/csrf
+      '@tbdhdev/auth-oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
+      '@tbdhdev/auth-oidc-provider':
+        specifier: workspace:*
+        version: link:../../packages/oidc-provider
+      '@tbdhdev/auth-otp':
+        specifier: workspace:*
+        version: link:../../packages/otp
+      '@tbdhdev/auth-password':
+        specifier: workspace:*
+        version: link:../../packages/password
+      '@tbdhdev/auth-rate-limit':
+        specifier: workspace:*
+        version: link:../../packages/rate-limit
+      '@tbdhdev/auth-session':
+        specifier: workspace:*
+        version: link:../../packages/session
+      hono:
+        specifier: ^4.13.0
+        version: 4.13.22
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   examples/hono-jwt:
     dependencies:
       '@hono/node-server':
