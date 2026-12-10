@@ -102,7 +102,59 @@ Each is its own import, e.g. `import { MicrosoftClient } from "@tbdhdev/auth-oau
 await client.clientCredentials({ scopes: ["api"] });
 await client.refresh(tokens); // keeps the old refresh token if the server doesn't rotate it
 await client.revoke(tokens.refreshToken!, "refresh_token");
+await client.introspect(accessToken); // RFC 7662, for resource servers: { active, sub, scope, ... }
 ```
+
+## Pushed authorization requests (PAR)
+
+```ts
+const { url, state, codeVerifier, nonce } = await client.authorize({ redirectUri, scopes, par: true });
+```
+
+With `par: true` the request is POSTed to the server's `pushed_authorization_request_endpoint` first (RFC 9126), authenticating the client like a token request, and `url` carries only `client_id` and the `request_uri` it got back. The parameters never pass through the browser, so they can't be read or changed there. Everything else, including `callback`, works the same.
+
+## Device flow
+
+For CLIs and TVs that can't open a browser (RFC 8628), like `gh auth login`:
+
+```ts
+const device = await client.deviceAuthorization({ scopes: ["openid", "email"] });
+
+console.log(`Open ${device.verificationUri} and enter ${device.userCode}`); // or show verificationUriComplete as a QR code
+
+const tokens = await client.pollDeviceToken(device, { signal }); // resolves once the user approves
+```
+
+`pollDeviceToken` waits `interval` seconds between polls, 5 more after each `slow_down`, and keeps going through `authorization_pending`. It throws an `OAuth2Error` for `access_denied` or `expired_token`, and `signal`'s reason when it aborts. An id_token is verified (without a nonce, which the device flow doesn't have). Set `deviceAuthorizationEndpoint` for servers without discovery.
+
+## Logout
+
+```ts
+// End your own session first, then send the user to the provider to end theirs (OpenID Connect RP-Initiated Logout).
+const url = await client.logoutUrl({
+  idTokenHint: tokens.idToken, // lets the provider sign out the right user without asking
+  postLogoutRedirectUri: "https://app.example.com/", // must be registered at the provider
+  state, // optional, echoed back
+});
+```
+
+The URL comes from the server's `end_session_endpoint` (or the `endSessionEndpoint` option).
+
+## DPoP
+
+DPoP (RFC 9449) binds tokens to a key pair only your process holds, so a leaked access or refresh token is useless without it:
+
+```ts
+import { createDPoP, OAuth2Client } from "@tbdhdev/auth-oauth";
+
+// Non-extractable: the private key can't be read out, even by your own code.
+const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+const client = new OAuth2Client({ issuer, clientId, dpop: createDPoP(keyPair) });
+
+const tokens = await client.callback(request.url, checks); // tokens.tokenType === "DPoP" when the server binds them
+```
+
+Every token request then carries a proof signed with the key. When the server asks for a nonce (`use_dpop_nonce`), the request is retried once with the nonce it sent. `createAuthFetch` sends DPoP-bound tokens as `Authorization: DPoP …` with a fresh proof per request, and retries once when the API asks for a nonce. Keep the key pair for as long as the tokens live: a new key can't use them. Only ES256 (P-256) keys are supported.
 
 ## Authenticated fetch
 
@@ -117,7 +169,7 @@ const api = createAuthFetch({
   storeToken: (tokens) => saveTokens(tokens), // optional
 });
 
-await api("https://api.example.com/things"); // adds Bearer, refreshes before expiry, retries once on 401
+await api("https://api.example.com/things"); // adds Bearer (or DPoP), refreshes before expiry, retries once on 401
 ```
 
 ## Testing your sign-in locally

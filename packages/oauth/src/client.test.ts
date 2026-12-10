@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { createAuthFetch, OAuth2Client, OAuth2Error } from "./index.ts";
+import { createAuthFetch, createDPoP, OAuth2Client, OAuth2Error } from "./index.ts";
 
 let issuer = "";
 let last: { path: string; headers: IncomingMessage["headers"]; body: URLSearchParams } | undefined;
@@ -36,6 +36,19 @@ const server = createServer(async (req, res) => {
   if (path === "/evil/.well-known/openid-configuration") return json(200, { issuer });
 
   if (path === "/revoke") return res.writeHead(200).end();
+
+  // Asks for a DPoP nonce until the proof carries the one it sent (RFC 9449 §8).
+  if (path === "/dpop-token") {
+    const proof = JSON.parse(Buffer.from(String(req.headers.dpop).split(".")[1]!, "base64url").toString());
+
+    if (proof.nonce !== "n1") {
+      res.setHeader("dpop-nonce", "n1");
+
+      return json(400, { error: "use_dpop_nonce" });
+    }
+
+    return json(200, { access_token: "bound", token_type: "DPoP" });
+  }
 
   if (path === "/api") {
     return req.headers.authorization === "Bearer stale"
@@ -318,4 +331,28 @@ test("createAuthFetch normalizes origins and accepts expiresAt restored from JSO
   });
 
   assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
+});
+
+test("DPoP: proofs on token requests, retried once with the server's nonce", async () => {
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const client = new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/dpop-token`, dpop: createDPoP(keyPair) });
+  const tokens = await client.clientCredentials();
+  const [header, payload] = String(last?.headers.dpop)
+    .split(".")
+    .slice(0, 2)
+    .map((part) => JSON.parse(Buffer.from(part, "base64url").toString()));
+
+  assert.equal(tokens.tokenType, "DPoP");
+  assert.equal(header.typ, "dpop+jwt");
+  assert.equal(header.alg, "ES256");
+  assert.equal("d" in header.jwk, false);
+  assert.deepEqual([payload.htm, payload.htu, payload.nonce], ["POST", `${issuer}/dpop-token`, "n1"]);
+
+  const rsa = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+
+  assert.throws(() => createDPoP(rsa), /P-256/);
 });

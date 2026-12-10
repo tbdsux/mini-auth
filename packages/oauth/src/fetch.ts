@@ -16,8 +16,8 @@ export interface AuthFetchOptions {
 }
 
 /**
- * Returns a `fetch` that sends the access token, renews it before it expires,
- * and retries once on a 401. Concurrent renewals share one token request.
+ * Returns a `fetch` that sends the access token (with a DPoP proof when it is DPoP-bound), renews it before it
+ * expires, and retries once on a 401. Concurrent renewals share one token request.
  */
 export function createAuthFetch(options: AuthFetchOptions): FetchLike {
   const skew = (options.skewSeconds ?? 30) * 1000;
@@ -58,12 +58,20 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
     return renew(stored);
   };
 
-  const withToken = (request: Request, token: OAuth2Tokens): Promise<Response> => {
+  const withToken = async (request: Request, token: OAuth2Tokens): Promise<Response> => {
     const headers = new Headers(request.headers);
+    // A DPoP-bound token goes with a fresh proof for this request (RFC 9449 §7).
+    const dpop = token.tokenType.toLowerCase() === "dpop" ? options.client.options.dpop : undefined;
 
-    headers.set("authorization", `Bearer ${token.accessToken}`);
+    if (dpop) headers.set("dpop", await dpop.proof(request.method, request.url, token.accessToken));
 
-    return send(new Request(request, { headers }));
+    headers.set("authorization", `${dpop ? "DPoP" : "Bearer"} ${token.accessToken}`);
+
+    const res = await send(new Request(request, { headers }));
+
+    dpop?.saveNonce(request.url, res);
+
+    return res;
   };
 
   return async (input, init) => {
@@ -86,6 +94,9 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
 
     // Free the connection: an unread body keeps it open in Node and Workers.
     await res.body?.cancel();
+
+    // RFC 9449 §9: the server only wants a proof with the nonce it just sent; the token is fine.
+    if (/use_dpop_nonce/.test(res.headers.get("www-authenticate") ?? "")) return withToken(retry, used);
 
     // Another request may have renewed the token while this one was in flight.
     const latest = await tokens;

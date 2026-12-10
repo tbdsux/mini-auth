@@ -1,5 +1,6 @@
 import { base64UrlEncode, randomToken, sha256 } from "@tbdhdev/auth-core";
 import { createRemoteJwks, type JwksSource } from "../../jwt/src/index.ts";
+import type { DPoP } from "./dpop.ts";
 import { isObject, OAuth2Error, str } from "./errors.ts";
 import { checkIdToken, type IdTokenClaims, type Jwk } from "./oidc.ts";
 
@@ -25,8 +26,12 @@ export interface ServerMetadata {
   authorization_endpoint?: string;
   token_endpoint?: string;
   revocation_endpoint?: string;
+  introspection_endpoint?: string;
   userinfo_endpoint?: string;
   jwks_uri?: string;
+  device_authorization_endpoint?: string;
+  pushed_authorization_request_endpoint?: string;
+  end_session_endpoint?: string;
   [key: string]: unknown;
 }
 
@@ -41,6 +46,10 @@ export interface OAuth2ClientOptions {
   authorizationEndpoint?: string;
   tokenEndpoint?: string;
   revocationEndpoint?: string;
+  introspectionEndpoint?: string;
+  deviceAuthorizationEndpoint?: string;
+  pushedAuthorizationRequestEndpoint?: string;
+  endSessionEndpoint?: string;
   /** Signing keys for id_tokens. */
   jwksUri?: string;
   /** Accepted id_token `iss` values, or a check for issuers that vary per tenant. Defaults to `[issuer]`. */
@@ -49,6 +58,8 @@ export interface OAuth2ClientOptions {
   scopeSeparator?: string;
   /** Defaults to `client_secret_basic` with a secret, `none` without. */
   authMethod?: ClientAuthMethod;
+  /** Binds tokens to a key with DPoP (RFC 9449), so a stolen token is useless without it. See `createDPoP`. */
+  dpop?: DPoP;
   fetch?: FetchLike;
 }
 
@@ -59,6 +70,11 @@ export interface AuthorizeOptions {
   params?: Record<string, string>;
   /** Send a nonce. Defaults to true when `scopes` include `openid`. */
   nonce?: boolean;
+  /**
+   * Push the request to the server first (RFC 9126), so the URL carries only `client_id` and a `request_uri`.
+   * The push authenticates the client like a token request.
+   */
+  par?: boolean;
 }
 
 export interface AuthorizeResult {
@@ -68,6 +84,40 @@ export interface AuthorizeResult {
   codeVerifier: string;
   /** Set when a nonce is sent (by default, when `openid` is requested). */
   nonce?: string;
+}
+
+export interface DeviceAuthorization {
+  deviceCode: string;
+  /** Show this to the user, with `verificationUri`. */
+  userCode: string;
+  verificationUri: string;
+  /** `verificationUri` with the code filled in, e.g. for a QR code. */
+  verificationUriComplete?: string;
+  expiresAt: Date;
+  /** Seconds to wait between polls. */
+  interval: number;
+}
+
+/** RFC 7662 introspection response. Only `active` is always there. */
+export interface TokenIntrospection {
+  active: boolean;
+  scope?: string;
+  client_id?: string;
+  sub?: string;
+  exp?: number;
+  iat?: number;
+  iss?: string;
+  aud?: string | string[];
+  token_type?: string;
+  [key: string]: unknown;
+}
+
+export interface LogoutUrlOptions {
+  /** The id_token from sign-in, so the provider knows who is signing out without asking. */
+  idTokenHint?: string;
+  /** Where the provider sends the user afterwards; it must be registered there. */
+  postLogoutRedirectUri?: string;
+  state?: string;
 }
 
 export interface CallbackChecks {
@@ -86,6 +136,7 @@ const RESERVED_PARAMS = new Set([
   "scope",
   "code_challenge",
   "code_challenge_method",
+  "request_uri",
 ]);
 
 export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
@@ -120,6 +171,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     scopes,
     params,
     nonce: sendNonce = scopes?.includes("openid") ?? false,
+    par = false,
   }: AuthorizeOptions): Promise<AuthorizeResult> {
     const state = randomToken();
     const codeVerifier = randomToken();
@@ -142,9 +194,22 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
 
     if (nonce) query.set("nonce", nonce);
 
-    const url = withQuery(await this.#endpoint("authorization_endpoint"), query);
+    const url = withQuery(await this.#endpoint("authorization_endpoint"), par ? await this.#push(query) : query);
 
     return { url, state, codeVerifier, nonce };
+  }
+
+  /** RFC 9126: sends the authorization request to the server and returns the query that stands for it. */
+  async #push(query: URLSearchParams): Promise<URLSearchParams> {
+    const data = await this.#post(
+      await this.#endpoint("pushed_authorization_request_endpoint"),
+      new URLSearchParams(query),
+    );
+    const requestUri = str(data.request_uri);
+
+    if (!requestUri) throw new OAuth2Error("invalid_response", "Pushed authorization response has no request_uri");
+
+    return new URLSearchParams({ client_id: this.options.clientId, request_uri: requestUri });
   }
 
   /**
@@ -269,6 +334,100 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     await this.#post(await this.#endpoint("revocation_endpoint"), body);
   }
 
+  /** Asks the server whether a token is active, and for its claims (RFC 7662). For resource servers. */
+  async introspect(token: string, tokenTypeHint?: "access_token" | "refresh_token"): Promise<TokenIntrospection> {
+    const body = new URLSearchParams({ token });
+
+    if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
+
+    const data = await this.#post(await this.#endpoint("introspection_endpoint"), body);
+
+    if (typeof data.active !== "boolean") throw new OAuth2Error("invalid_response", "Introspection has no `active`");
+
+    return data as TokenIntrospection;
+  }
+
+  /** Starts the device authorization grant (RFC 8628), for CLIs and TVs: show the user code, then `pollDeviceToken`. */
+  async deviceAuthorization(options: { scopes?: string[] } = {}): Promise<DeviceAuthorization> {
+    const body = new URLSearchParams();
+    const scope = this.#scope(options.scopes);
+
+    if (scope) body.set("scope", scope);
+
+    const data = await this.#post(await this.#endpoint("device_authorization_endpoint"), body);
+    const deviceCode = str(data.device_code);
+    const userCode = str(data.user_code);
+    // Google sends verification_url.
+    const verificationUri = str(data.verification_uri) ?? str(data.verification_url);
+    const expiresIn = Number(data.expires_in);
+
+    if (!deviceCode || !userCode || !verificationUri || !(expiresIn > 0)) {
+      throw new OAuth2Error("invalid_response", "Device authorization response is missing a required field");
+    }
+
+    return {
+      deviceCode,
+      userCode,
+      verificationUri,
+      verificationUriComplete: str(data.verification_uri_complete),
+      expiresAt: new Date(Date.now() + expiresIn * 1000),
+      interval: Number(data.interval) > 0 ? Number(data.interval) : 5,
+    };
+  }
+
+  /**
+   * Polls until the user approves the device (RFC 8628 §3.4), waiting `interval` seconds between polls and 5 more
+   * after each `slow_down`. Throws `access_denied` or `expired_token` as an OAuth2Error, or `signal`'s reason.
+   * Any id_token is verified.
+   */
+  async pollDeviceToken(
+    authorization: DeviceAuthorization,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<OAuth2Tokens<Claims>> {
+    let { interval } = authorization;
+
+    for (;;) {
+      await sleep(interval * 1000, options.signal);
+
+      if (Date.now() >= authorization.expiresAt.getTime()) {
+        throw new OAuth2Error("expired_token", "The device code expired before the user answered");
+      }
+
+      try {
+        const tokens = await this.#grant({
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          device_code: authorization.deviceCode,
+        });
+
+        if (tokens.idToken) tokens.idTokenClaims = await this.verifyIdToken(tokens.idToken);
+
+        return tokens;
+      } catch (error) {
+        if (!(error instanceof OAuth2Error)) throw error;
+
+        if (error.code === "slow_down") interval += 5;
+        else if (error.code !== "authorization_pending") throw error;
+      }
+    }
+  }
+
+  /**
+   * The provider's logout URL (OpenID Connect RP-Initiated Logout). End your own session, then redirect the user
+   * here to end theirs at the provider too.
+   */
+  async logoutUrl(options: LogoutUrlOptions = {}): Promise<URL> {
+    const query = new URLSearchParams({ client_id: this.options.clientId });
+    const params = {
+      id_token_hint: options.idTokenHint,
+      post_logout_redirect_uri: options.postLogoutRedirectUri,
+      state: options.state,
+    };
+
+    for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+
+    return withQuery(await this.#endpoint("end_session_endpoint"), query);
+  }
+
   /** Fetches for provider APIs: uses the configured `fetch`, requires https and refuses redirects. */
   protected fetch(url: string, init: RequestInit = {}): Promise<Response> {
     return fetchNoRedirect(this.#fetch, url, init);
@@ -295,12 +454,24 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   }
 
   async #endpoint(
-    name: "authorization_endpoint" | "token_endpoint" | "revocation_endpoint" | "jwks_uri",
+    name:
+      | "authorization_endpoint"
+      | "token_endpoint"
+      | "revocation_endpoint"
+      | "introspection_endpoint"
+      | "device_authorization_endpoint"
+      | "pushed_authorization_request_endpoint"
+      | "end_session_endpoint"
+      | "jwks_uri",
   ): Promise<string> {
     const configured = {
       authorization_endpoint: this.options.authorizationEndpoint,
       token_endpoint: this.options.tokenEndpoint,
       revocation_endpoint: this.options.revocationEndpoint,
+      introspection_endpoint: this.options.introspectionEndpoint,
+      device_authorization_endpoint: this.options.deviceAuthorizationEndpoint,
+      pushed_authorization_request_endpoint: this.options.pushedAuthorizationRequestEndpoint,
+      end_session_endpoint: this.options.endSessionEndpoint,
       jwks_uri: this.options.jwksUri,
     }[name];
 
@@ -340,8 +511,22 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
       if (method === "client_secret_post") body.set("client_secret", clientSecret!);
     }
 
-    const res = await fetchNoRedirect(this.#fetch, url, { method: "POST", headers, body });
-    const data = await readJson(res);
+    const { dpop } = this.options;
+
+    const send = async () => {
+      if (dpop) headers.dpop = await dpop.proof("POST", url);
+
+      const res = await fetchNoRedirect(this.#fetch, url, { method: "POST", headers, body });
+
+      dpop?.saveNonce(url, res);
+
+      return { res, data: await readJson(res) };
+    };
+
+    let { res, data } = await send();
+
+    // RFC 9449 §8: the server wants a nonce in the proof; retry once with the one it just sent.
+    if (dpop && isObject(data) && data.error === "use_dpop_nonce") ({ res, data } = await send());
 
     if (!res.ok) throw OAuth2Error.from(data, res.status);
 
@@ -458,6 +643,24 @@ async function readJson(res: Response): Promise<unknown> {
   } catch {
     return undefined;
   }
+}
+
+/** Resolves after `ms`, or rejects with `signal`'s reason once it aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 async function codeChallenge(verifier: string): Promise<string> {
