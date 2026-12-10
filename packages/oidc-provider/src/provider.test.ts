@@ -1,14 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // The client under test is @tbdhdev/auth-oauth's source, so this needs no build of it.
-import { OAuth2Client, OAuth2Error } from "../../oauth/src/index.ts";
-import { type AuthorizationCode, type Client, type Grant, OidcProvider, type SigningJwk } from "./index.ts";
+import { createAuthFetch, createDPoP, OAuth2Client, OAuth2Error } from "../../oauth/src/index.ts";
+import {
+  type AuthorizationCode,
+  type Client,
+  type DeviceCode,
+  type Grant,
+  type LogoutContext,
+  OidcProvider,
+  type PushedRequest,
+  type SigningJwk,
+} from "./index.ts";
 
 const issuer = "http://localhost/oidc";
 const redirectUri = "http://localhost/callback";
 
+const signedOut = "http://localhost/signed-out";
+
 const clients: Client[] = [
-  { clientId: "web", clientSecret: "s3cret:+&", redirectUris: [redirectUri] },
+  { clientId: "web", clientSecret: "s3cret:+&", redirectUris: [redirectUri], postLogoutRedirectUris: [signedOut] },
   { clientId: "post", clientSecret: "p", redirectUris: [redirectUri], tokenEndpointAuthMethod: "client_secret_post" },
   { clientId: "spa", redirectUris: [redirectUri] },
   // An unset env var: an empty secret must never authenticate.
@@ -27,6 +38,8 @@ const clients: Client[] = [
     tokenEndpointAuthMethod: "none",
     clientCredentialsScopes: ["invoices:read"],
   },
+  // A CLI: public, signs in with the device flow.
+  { clientId: "cli", redirectUris: [], deviceAuthorization: true },
 ];
 
 async function generateKey(alg: "ES256" | "RS256", kid: string): Promise<SigningJwk> {
@@ -58,6 +71,9 @@ function basic(id: string, secret: string): Record<string, string> {
 function setup(keys: SigningJwk[]) {
   const codes = new Map<string, AuthorizationCode>();
   const refreshTokens = new Map<string, Grant>();
+  const devices = new Map<string, DeviceCode>();
+  const pushed = new Map<string, PushedRequest>();
+  const logouts: LogoutContext[] = [];
 
   const provider = new OidcProvider({
     issuer,
@@ -68,6 +84,17 @@ function setup(keys: SigningJwk[]) {
       takeCode: (id) => take(codes, id),
       saveRefreshToken: (id, grant) => void refreshTokens.set(id, grant),
       takeRefreshToken: (id) => take(refreshTokens, id),
+      saveDeviceCode: (id, code) => void devices.set(id, code),
+      getDeviceCode: (id) => devices.get(id),
+      takeDeviceCode: (id) => take(devices, id),
+      savePushedRequest: (id, request) => void pushed.set(id, request),
+      getPushedRequest: (id) => pushed.get(id),
+    },
+    deviceVerificationUri: "http://localhost/device",
+    logout: (_request, context) => {
+      logouts.push(context);
+
+      return context.redirectUri ? Response.redirect(context.redirectUri, 302) : new Response("Signed out");
     },
     authenticate: (request) => {
       const user = request.headers.get("cookie")?.match(/user=(\w+)/)?.[1];
@@ -88,7 +115,7 @@ function setup(keys: SigningJwk[]) {
       fetch,
     });
 
-  return { provider, fetch, client, codes };
+  return { provider, fetch, client, codes, devices, pushed, logouts };
 }
 
 /** Runs the authorize step as a logged-in user and returns the redirect back to the client. */
@@ -96,6 +123,21 @@ async function authorize(fetch: typeof globalThis.fetch, url: URL | string, user
   const res = await fetch(url, { headers: { cookie: `user=${user}` } });
 
   return { res, location: res.headers.get("location") ?? "" };
+}
+
+/** Signs alice in to `c` and returns its tokens. */
+async function signIn(fetch: typeof globalThis.fetch, c: OAuth2Client, scopes = ["openid"]) {
+  const { url, state, codeVerifier, nonce } = await c.authorize({ redirectUri, scopes });
+
+  return c.callback((await authorize(fetch, url)).location, { redirectUri, state, codeVerifier, nonce });
+}
+
+function payloadOf(jwt: string): Record<string, unknown> {
+  return JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString());
+}
+
+function ecKeyPair(): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
 }
 
 for (const alg of ["ES256", "RS256"] as const) {
@@ -359,4 +401,286 @@ test("rejects unsupported keys", async () => {
 
   assert.throws(() => setup([ed]), /only ES256 and RS256/);
   assert.throws(() => setup([]), /At least one signing key/);
+});
+
+const authenticate = () => ({ sub: "alice" });
+
+test("optional endpoints are served only when set up", async () => {
+  const [key] = [await generateKey("ES256", "k1")];
+  const store = {
+    getClient: () => undefined,
+    saveCode: () => {},
+    takeCode: () => undefined,
+    saveRefreshToken: () => {},
+    takeRefreshToken: () => undefined,
+  };
+  const plain = new OidcProvider({ issuer, keys: [key!], store, authenticate });
+  const metadata = plain.metadata();
+
+  for (const name of [
+    "device_authorization_endpoint",
+    "pushed_authorization_request_endpoint",
+    "end_session_endpoint",
+  ]) {
+    assert.equal(name in metadata, false);
+  }
+
+  for (const route of ["/device_authorization", "/par", "/logout"]) {
+    assert.equal((await plain.handle(new Request(`${issuer}${route}`, { method: "POST" }))).status, 404);
+  }
+
+  assert.equal(setup([key!]).provider.metadata().device_authorization_endpoint, `${issuer}/device_authorization`);
+
+  // The device flow fails fast on a store that cannot hold device codes.
+  assert.throws(
+    () =>
+      new OidcProvider({ issuer, keys: [key!], store, authenticate, deviceVerificationUri: "http://localhost/device" }),
+    /saveDeviceCode/,
+  );
+});
+
+test("device flow: the user approves on the verification page and the device gets tokens", async () => {
+  const { provider, fetch, client } = setup([await generateKey("ES256", "k1")]);
+  const cli = client("cli");
+  const auth = await cli.deviceAuthorization({ scopes: ["openid", "email"] });
+
+  assert.match(auth.userCode, /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
+  assert.equal(auth.verificationUri, "http://localhost/device");
+  assert.equal(auth.verificationUriComplete, `http://localhost/device?user_code=${auth.userCode}`);
+  assert.equal(auth.interval, 5);
+
+  // Typed in lower case without the dash, the code still finds the request.
+  const typed = auth.userCode.toLowerCase().replace("-", "");
+  const pending = await provider.deviceRequest(typed);
+
+  assert.equal(pending?.client.clientId, "cli");
+  assert.deepEqual(pending?.scopes, ["openid", "email"]);
+
+  const poll = await fetch(`${issuer}/token`, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: auth.deviceCode,
+      client_id: "cli",
+    }),
+  });
+
+  assert.equal((await poll.json()).error, "authorization_pending");
+
+  // The device keeps polling while the user approves.
+  const polling = cli.pollDeviceToken({ ...auth, interval: 0.01 });
+
+  setTimeout(() => void provider.approveDevice(typed, { sub: "alice" }), 30);
+
+  const tokens = await polling;
+
+  assert.equal(tokens.idTokenClaims?.sub, "alice");
+  assert.equal(tokens.idTokenClaims?.email, "alice@example.com");
+  assert.ok(tokens.refreshToken);
+
+  // Redeemed: the page no longer finds it, and the device code works only once.
+  assert.equal(await provider.deviceRequest(typed), undefined);
+  assert.equal(await provider.approveDevice(typed, { sub: "bob" }), false);
+  await assert.rejects(cli.pollDeviceToken({ ...auth, interval: 0 }), { code: "invalid_grant" });
+});
+
+test("device flow errors: denied, expired, another client, and clients without the grant", async () => {
+  const { provider, client, devices } = setup([await generateKey("ES256", "k1")]);
+  const cli = client("cli");
+  const denied = await cli.deviceAuthorization();
+
+  assert.equal(await provider.denyDevice(denied.userCode), true);
+  await assert.rejects(cli.pollDeviceToken({ ...denied, interval: 0 }), { code: "access_denied" });
+
+  // Only the client that started it may poll with a device code.
+  const other = await cli.deviceAuthorization();
+
+  await provider.approveDevice(other.userCode, { sub: "alice" });
+  await assert.rejects(client("spa").pollDeviceToken({ ...other, interval: 0 }), { code: "invalid_grant" });
+
+  const expired = await cli.deviceAuthorization();
+
+  for (const record of devices.values()) record.expiresAt = 0;
+
+  assert.equal(await provider.approveDevice(expired.userCode, { sub: "alice" }), false);
+  await assert.rejects(cli.pollDeviceToken({ ...expired, interval: 0 }), { code: "expired_token" });
+
+  await assert.rejects(client("web", "s3cret:+&").deviceAuthorization(), { code: "unauthorized_client" });
+  await assert.rejects(cli.deviceAuthorization({ scopes: ["admin"] }), { code: "invalid_scope" });
+
+  // An abort stops the polling.
+  const controller = new AbortController();
+  const polling = cli.pollDeviceToken(await cli.deviceAuthorization(), { signal: controller.signal });
+
+  controller.abort();
+  await assert.rejects(polling, { name: "AbortError" });
+});
+
+test("logout: checks the hint and post_logout_redirect_uri, then calls the hook", async () => {
+  const { fetch, client, logouts } = setup([await generateKey("ES256", "k1")]);
+  const web = client("web", "s3cret:+&");
+  const tokens = await signIn(fetch, web);
+  const url = await web.logoutUrl({ idTokenHint: tokens.idToken, postLogoutRedirectUri: signedOut, state: "s1" });
+
+  assert.equal(`${url.origin}${url.pathname}`, `${issuer}/logout`);
+  assert.equal((await fetch(url)).headers.get("location"), `${signedOut}?state=s1`);
+  assert.equal(logouts.at(-1)?.sub, "alice");
+  assert.equal(logouts.at(-1)?.client?.clientId, "web");
+
+  // POST works too, and the client comes from the hint.
+  await fetch(`${issuer}/logout`, { method: "POST", body: new URLSearchParams({ id_token_hint: tokens.idToken! }) });
+  assert.deepEqual([logouts.at(-1)?.sub, logouts.at(-1)?.client?.clientId], ["alice", "web"]);
+
+  // Without a hint the hook still runs, with no sub: it should ask the user before signing them out.
+  assert.equal(await (await fetch(`${issuer}/logout`)).text(), "Signed out");
+  assert.deepEqual(logouts.at(-1), { client: undefined, sub: undefined, redirectUri: undefined });
+
+  const calls = logouts.length;
+
+  for (const params of [
+    { client_id: "web", post_logout_redirect_uri: "http://evil.example/" },
+    { post_logout_redirect_uri: signedOut },
+    { id_token_hint: `${tokens.idToken!.slice(0, -4)}AAAA` },
+    { id_token_hint: tokens.accessToken },
+    { id_token_hint: tokens.idToken!, client_id: "spa" },
+    { client_id: "nope" },
+  ] as Record<string, string>[]) {
+    const res = await fetch(`${issuer}/logout?${new URLSearchParams(params)}`);
+
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "invalid_request");
+  }
+
+  assert.equal(logouts.length, calls);
+});
+
+test("introspect: confidential clients learn whether an access token is active", async () => {
+  const { fetch, client } = setup([await generateKey("ES256", "k1")]);
+  const tokens = await signIn(fetch, client("web", "s3cret:+&"), ["openid", "email"]);
+  const worker = client("worker", "w");
+  const info = await worker.introspect(tokens.accessToken);
+
+  assert.equal(info.active, true);
+  assert.equal(info.sub, "alice");
+  assert.equal(info.client_id, "web");
+  assert.equal(info.scope, "openid email");
+  assert.equal(info.token_type, "Bearer");
+
+  // Refresh tokens and garbage are inactive, with nothing else said.
+  assert.deepEqual(await worker.introspect(tokens.refreshToken!, "refresh_token"), { active: false });
+  assert.deepEqual(await worker.introspect("garbage"), { active: false });
+
+  await assert.rejects(client("spa").introspect(tokens.accessToken), { code: "invalid_client" });
+});
+
+test("PAR: the authorization URL carries only client_id and request_uri", async () => {
+  const { fetch, client, pushed } = setup([await generateKey("ES256", "k1")]);
+
+  for (const c of [client("web", "s3cret:+&"), client("post", "p")]) {
+    const { url, state, codeVerifier, nonce } = await c.authorize({ redirectUri, scopes: ["openid"], par: true });
+
+    assert.deepEqual([...url.searchParams.keys()], ["client_id", "request_uri"]);
+
+    const tokens = await c.callback((await authorize(fetch, url)).location, {
+      redirectUri,
+      state,
+      codeVerifier,
+      nonce,
+    });
+
+    assert.equal(tokens.idTokenClaims?.nonce, nonce);
+  }
+
+  // client_secret_post's secret authenticated the push and was not stored with the request.
+  for (const request of pushed.values()) assert.equal(new URLSearchParams(request.params).has("client_secret"), false);
+
+  // A request_uri works only for the client that pushed it, and only until it expires.
+  const web = client("web", "s3cret:+&");
+  const { url } = await web.authorize({ redirectUri, par: true });
+  const stolen = new URL(url);
+
+  stolen.searchParams.set("client_id", "spa");
+
+  for (const attempt of [stolen, url]) {
+    if (attempt === url) for (const request of pushed.values()) request.expiresAt = 0;
+
+    const { res } = await authorize(fetch, attempt);
+
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "invalid_request_uri");
+  }
+
+  // A bad request fails at the push, as an error the client sees, not a redirect.
+  await assert.rejects(web.authorize({ redirectUri, scopes: ["admin"], par: true }), { code: "invalid_scope" });
+  await assert.rejects(web.authorize({ redirectUri: `${redirectUri}/evil`, par: true }), { code: "invalid_request" });
+});
+
+test("DPoP: tokens bound to the client's key work only with proofs from it", async () => {
+  const { fetch, provider, client } = setup([await generateKey("ES256", "k1")]);
+  const keyPair = await ecKeyPair();
+  const dpop = createDPoP(keyPair);
+  const spa = new OAuth2Client({ issuer, clientId: "spa", fetch, dpop });
+  const tokens = await signIn(fetch, spa);
+  const cnf = payloadOf(tokens.accessToken).cnf as { jkt: string };
+
+  assert.equal(tokens.tokenType, "DPoP");
+  assert.match(cnf.jkt, /^[\w-]{43}$/);
+
+  // createAuthFetch sends it with a fresh proof; as a plain Bearer token it is refused.
+  const api = createAuthFetch({ client: spa, origins: [issuer], getNewToken: async () => tokens, fetch });
+
+  assert.equal((await api(`${issuer}/userinfo`)).status, 200);
+
+  const userinfo = (headers: Record<string, string>) => fetch(`${issuer}/userinfo`, { headers });
+  const bearer = await userinfo({ authorization: `Bearer ${tokens.accessToken}` });
+
+  assert.equal(bearer.status, 401);
+
+  // A proof for another URL, from another key, or without the token's hash does not count.
+  const other = createDPoP(await ecKeyPair());
+
+  for (const proof of [
+    await dpop.proof("GET", `${issuer}/jwks`, tokens.accessToken),
+    await other.proof("GET", `${issuer}/userinfo`, tokens.accessToken),
+    await dpop.proof("GET", `${issuer}/userinfo`),
+  ]) {
+    const res = await userinfo({ authorization: `DPoP ${tokens.accessToken}`, dpop: proof });
+
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get("www-authenticate"), 'DPoP error="invalid_token"');
+  }
+
+  // A public client's refresh token is bound too: another key, or none, cannot use it.
+  await assert.rejects(new OAuth2Client({ issuer, clientId: "spa", fetch, dpop: other }).refresh(tokens), {
+    code: "invalid_grant",
+  });
+  await assert.rejects(client("spa").refresh(tokens), { code: "invalid_grant" });
+
+  const refreshed = await spa.refresh(tokens);
+
+  assert.equal(refreshed.tokenType, "DPoP");
+
+  // Your own APIs check it with verifyAccessToken, and introspection reports the binding.
+  const apiUrl = "http://localhost/api/things";
+  const request = new Request(apiUrl, {
+    headers: {
+      authorization: `DPoP ${refreshed.accessToken}`,
+      dpop: await dpop.proof("GET", apiUrl, refreshed.accessToken),
+    },
+  });
+
+  assert.equal((await provider.verifyAccessToken(request))?.sub, "alice");
+  assert.equal((await client("worker", "w").introspect(refreshed.accessToken)).token_type, "DPoP");
+
+  const bad = await fetch(`${issuer}/token`, {
+    method: "POST",
+    headers: { dpop: "not.a.jwt" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshed.refreshToken!,
+      client_id: "spa",
+    }),
+  });
+
+  assert.equal((await bad.json()).error, "invalid_dpop_proof");
 });

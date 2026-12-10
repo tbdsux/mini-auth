@@ -32,11 +32,11 @@ The discovery document is at http://localhost:3000/oidc/.well-known/openid-confi
 
 ## Routes
 
-| Route                     | Part                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------- |
-| `/oidc/*`                 | The provider: discovery, `/authorize`, `/token`, `/revoke`, `/jwks`, `/userinfo` |
-| `/login`                  | The provider's login page                                                        |
-| `/demo`, `/demo/callback` | The demo client (`client_id` `demo`)                                             |
+| Route                     | Part                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------- |
+| `/oidc/*`                 | The provider: discovery, `/authorize`, `/token`, `/revoke`, `/introspect`, `/jwks`, `/userinfo` |
+| `/login`                  | The provider's login page                                                                       |
+| `/demo`, `/demo/callback` | The demo client (`client_id` `demo`)                                                            |
 
 ## Environment
 

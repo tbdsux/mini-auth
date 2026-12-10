@@ -60,23 +60,64 @@ export async function verifyJwt(
   token: string,
   typ: string,
 ): Promise<Record<string, unknown> | undefined> {
+  const verified = await verifyWith(token, typ, ({ alg, kid }) => {
+    return keys.find((key) => key.kid === kid && key.alg === alg)?.publicKey;
+  });
+
+  return verified?.payload;
+}
+
+/**
+ * For DPoP proofs: verifies against the public JWK in the token's own `jwk` header.
+ * Returns that JWK (checked to hold no private part) and the payload, else undefined.
+ */
+export async function verifyEmbeddedJwk(
+  token: string,
+  typ: string,
+): Promise<{ jwk: Record<string, unknown>; payload: Record<string, unknown> } | undefined> {
+  const verified = await verifyWith(token, typ, ({ alg, jwk }) => {
+    // A private key in the header would mean the client leaked it.
+    if (!isObject(jwk) || "d" in jwk) return undefined;
+
+    const { kty, crv, x, y, n, e } = jwk;
+
+    return crypto.subtle.importKey("jwk", { kty, crv, x, y, n, e } as JsonWebKey, ALGORITHMS[alg]![0], false, [
+      "verify",
+    ]);
+  });
+
+  return verified && { jwk: verified.header.jwk as Record<string, unknown>, payload: verified.payload };
+}
+
+async function verifyWith(
+  token: string,
+  typ: string,
+  keyFor: (header: Record<string, unknown> & { alg: string }) => CryptoKey | undefined | Promise<CryptoKey | undefined>,
+): Promise<{ header: Record<string, unknown>; payload: Record<string, unknown> } | undefined> {
   const [header = "", payload = "", signature = "", ...rest] = token.split(".");
 
   try {
-    const { alg, kid, typ: actualTyp } = JSON.parse(decode(header));
-    const key = keys.find((k) => k.kid === kid && k.alg === alg);
+    const parsed: unknown = JSON.parse(decode(header));
 
-    if (rest.length || !key || actualTyp !== typ) return undefined;
+    // hasOwn, so an alg like "constructor" never reaches ALGORITHMS' prototype.
+    if (rest.length || !isObject(parsed) || parsed.typ !== typ || typeof parsed.alg !== "string") return undefined;
+
+    if (!Object.hasOwn(ALGORITHMS, parsed.alg)) return undefined;
+
+    const { alg } = parsed;
+    const key = await keyFor({ ...parsed, alg });
+
+    if (!key) return undefined;
 
     const valid = await crypto.subtle.verify(
       ALGORITHMS[alg]![1],
-      key.publicKey,
+      key,
       base64UrlDecode(signature),
       encode(`${header}.${payload}`),
     );
     const claims: unknown = valid ? JSON.parse(decode(payload)) : undefined;
 
-    return isObject(claims) ? claims : undefined;
+    return isObject(claims) ? { header: parsed, payload: claims } : undefined;
   } catch {
     return undefined;
   }
