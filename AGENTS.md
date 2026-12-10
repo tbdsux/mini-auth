@@ -11,11 +11,13 @@ Monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes
 - `packages/magic-link`: single-use, expiring login tokens for magic links and email codes.
 - `packages/csrf`: CSRF protection from the `Sec-Fetch-Site` and `Origin` headers, no tokens.
 - `packages/oidc-provider`: OpenID Connect provider (authorization server).
+- `packages/rate-limit`: fixed-window rate limiting with a pluggable atomic store.
+- `packages/api-key`: prefixed, checksummed API keys, stored only as SHA-256 hashes.
 - `packages/core`: internal workspace package (`private`, never published to npm). Shared helpers: base64url encode / strict decode, `sha256`, `randomToken`, `timingSafeEqual`, `isObject`. Use these instead of writing new copies.
 
 Packages use `packages/core` (package name `@tbdhdev/auth-core`) as a `"@tbdhdev/auth-core": "workspace:*"` devDependency and `import ... from "@tbdhdev/auth-core"`. Its `exports` point at `src/index.ts`, so tests and typecheck need no build, and tsdown inlines devDependencies, so every published package keeps zero dependencies. The oauth package verifies id_tokens with the jwt package by importing its source by relative path (`../../jwt/src/index.ts`), which tsdown inlines the same way. Never re-export core or jwt from another package's public API.
 
-`examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start). They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
+`examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start); `examples/hono-identity-provider` combines several. They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
 
 Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 

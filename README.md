@@ -13,8 +13,10 @@ Zero-dependency auth building blocks for Node 24+ and edge runtimes, published a
 | [`@tbdhdev/auth-passkey`](packages/passkey)             | WebAuthn (passkey) relying-party verification           |
 | [`@tbdhdev/auth-magic-link`](packages/magic-link)       | Single-use login tokens for magic links and email codes |
 | [`@tbdhdev/auth-csrf`](packages/csrf)                   | CSRF protection from Fetch Metadata and Origin headers  |
+| [`@tbdhdev/auth-rate-limit`](packages/rate-limit)       | Fixed-window rate limiting with pluggable storage       |
+| [`@tbdhdev/auth-api-key`](packages/api-key)             | Prefixed, checksummed API keys stored as SHA-256 hashes |
 
-[`examples/`](examples) has a small app for each, in Express, Hono, Next.js and TanStack Start.
+[`examples/`](examples) has a small app for each, in Express, Hono, Next.js and TanStack Start, and one that uses several together.
 
 ## Development
 
