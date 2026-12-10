@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { X509Certificate } from "node:crypto";
 import { describe, test } from "node:test";
 import { decodeCbor } from "./cbor.ts";
 import {
@@ -16,6 +17,7 @@ const origin = "https://example.com";
 const b64 = (bytes: Uint8Array | string) => Buffer.from(bytes).toString("base64url");
 const bytes = (s: string | undefined) => Buffer.from(s!, "base64url");
 const sha256 = async (data: Uint8Array<ArrayBuffer>) => Buffer.from(await crypto.subtle.digest("SHA-256", data));
+const aaguid = Buffer.from("00112233445566778899aabbccddeeff", "hex");
 
 /** Test-only CBOR encoder: integers, byte and text strings, arrays, maps and plain objects. */
 function cbor(value: unknown): Buffer {
@@ -75,6 +77,59 @@ function toDer(raw: Uint8Array): Buffer {
   return Buffer.from([0x30, body.length, ...body]);
 }
 
+/** Signs like an authenticator: ECDSA signatures come out DER-encoded. */
+async function sign(key: CryptoKey, data: Uint8Array<ArrayBuffer>): Promise<Buffer> {
+  const ecdsa = key.algorithm.name === "ECDSA";
+  const params = ecdsa ? { name: "ECDSA", hash: "SHA-256" } : key.algorithm;
+  const signature = new Uint8Array(await crypto.subtle.sign(params, key, data));
+
+  return ecdsa ? toDer(signature) : Buffer.from(signature);
+}
+
+/** Test-only DER element: tag, length, contents. */
+function tlv(tag: number, ...parts: Uint8Array[]): Buffer<ArrayBuffer> {
+  const body = Buffer.concat(parts);
+  const n = body.length;
+  const length = n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
+
+  return Buffer.concat([Buffer.from([tag, ...length]), body]);
+}
+
+const hexTlv = (tag: number, hex: string) => tlv(tag, Buffer.from(hex, "hex"));
+
+/**
+ * A self-signed packed attestation certificate (WebAuthn §8.2.1), built by hand: Node can read X.509 but not write it.
+ * `aaguid: null` leaves the id-fido-gen-ce-aaguid extension out.
+ */
+async function attestationCertificate(
+  keys: CryptoKeyPair,
+  o: { ca?: boolean; aaguid?: Uint8Array | null; v1?: boolean } = {},
+): Promise<Buffer<ArrayBuffer>> {
+  const ecdsaWithSha256 = tlv(0x30, hexTlv(0x06, "2a8648ce3d040302"));
+  const rdn = (oid: string, value: string) => tlv(0x31, tlv(0x30, hexTlv(0x06, oid), tlv(0x0c, Buffer.from(value))));
+  // OU (2.5.4.11) and CN (2.5.4.3).
+  const name = tlv(0x30, rdn("55040b", "Authenticator Attestation"), rdn("550403", "Test Authenticator"));
+  const certAaguid = o.aaguid === undefined ? aaguid : o.aaguid;
+  const extensions = [
+    // Critical basicConstraints; DER leaves cA out when false.
+    tlv(0x30, hexTlv(0x06, "551d13"), hexTlv(0x01, "ff"), tlv(0x04, tlv(0x30, ...(o.ca ? [hexTlv(0x01, "ff")] : [])))),
+    ...(certAaguid ? [tlv(0x30, hexTlv(0x06, "2b0601040182e51c010104"), tlv(0x04, tlv(0x04, certAaguid)))] : []),
+  ];
+  const tbs = tlv(
+    0x30,
+    ...(o.v1 ? [] : [tlv(0xa0, hexTlv(0x02, "02"))]),
+    hexTlv(0x02, "01"),
+    ecdsaWithSha256,
+    name,
+    tlv(0x30, tlv(0x17, Buffer.from("250101000000Z")), tlv(0x17, Buffer.from("350101000000Z"))),
+    name,
+    Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)),
+    ...(o.v1 ? [] : [tlv(0xa3, tlv(0x30, ...extensions))]),
+  );
+
+  return tlv(0x30, tbs, ecdsaWithSha256, tlv(0x03, Buffer.from([0]), await sign(keys.privateKey, tbs)));
+}
+
 type Alg = -7 | -257 | -8;
 
 interface Overrides {
@@ -88,6 +143,8 @@ interface Overrides {
   rawId?: Uint8Array;
   /** Bytes appended after the COSE public key. */
   trailing?: number[];
+  /** Sends a packed attestation signed by the credential key (self attestation), or by `key` with `x5c`. */
+  packed?: { alg?: number; key?: CryptoKey; x5c?: Uint8Array[] };
 }
 
 const clientData = (type: string, challenge: string, o: Overrides) =>
@@ -157,23 +214,31 @@ async function authenticator(alg: Alg) {
       const credentialId = o.rawId ?? rawId;
       const length = Buffer.from([credentialId.length >> 8, credentialId.length & 0xff]);
       const attested = Buffer.concat([
-        new Uint8Array(16),
+        aaguid,
         length,
         credentialId,
         cbor(new Map(cose)),
         Buffer.from(o.trailing ?? []),
       ]);
+      const json = clientData("webauthn.create", challenge, o);
+      const data = await authData(o, 0x45, 0, attested);
+      const { packed } = o;
+      const attStmt = packed && {
+        alg: packed.alg ?? alg,
+        sig: await sign(packed.key ?? privateKey, Buffer.concat([data, await sha256(json)])),
+        ...(packed.x5c && { x5c: packed.x5c }),
+      };
       const attestationObject = cbor({
-        fmt: o.fmt ?? "none",
-        attStmt: {},
-        authData: await authData(o, 0x45, 0, attested),
+        fmt: o.fmt ?? (packed ? "packed" : "none"),
+        attStmt: attStmt ?? {},
+        authData: data,
       });
 
       return {
         id,
         type: "public-key",
         response: {
-          clientDataJSON: b64(clientData("webauthn.create", challenge, o)),
+          clientDataJSON: b64(json),
           attestationObject: b64(attestationObject),
           transports: ["internal", "hybrid"],
         },
@@ -183,9 +248,7 @@ async function authenticator(alg: Alg) {
     async get(challenge: string, o: Overrides = {}): Promise<AuthenticationResponse> {
       const json = clientData("webauthn.get", challenge, o);
       const data = await authData(o, 0x05, o.counter ?? ++counter);
-      const signed = Buffer.concat([data, await sha256(json)]);
-      const params = alg === -7 ? { name: "ECDSA", hash: "SHA-256" } : generate;
-      const signature = new Uint8Array(await crypto.subtle.sign(params, privateKey, signed));
+      const signature = await sign(privateKey, Buffer.concat([data, await sha256(json)]));
 
       return {
         id,
@@ -193,7 +256,7 @@ async function authenticator(alg: Alg) {
         response: {
           clientDataJSON: b64(json),
           authenticatorData: b64(data),
-          signature: b64(alg === -7 ? toDer(signature) : signature),
+          signature: b64(signature),
           userHandle: null,
         },
       };
@@ -223,7 +286,8 @@ for (const [name, alg] of [
       algorithm: alg,
       signCount: 0,
       transports: ["internal", "hybrid"],
-    } satisfies Record<keyof Credential, unknown>);
+      // No attestation: the options ask for none.
+    } satisfies Record<Exclude<keyof Credential, "attestation">, unknown>);
 
     // Persist and reload, as a database would.
     const stored = JSON.parse(JSON.stringify(credential)) as Credential;
@@ -258,6 +322,10 @@ test("options carry a random challenge and the WebAuthn JSON shape", () => {
   );
   assert.deepEqual(creation.excludeCredentials, [{ type: "public-key", id: "abc", transports: ["usb"] }]);
   assert.equal(creation.attestation, "none");
+  assert.equal(
+    registrationOptions({ rpId, rpName: "x", user: { id: "x", name: "ada" }, attestation: "direct" }).attestation,
+    "direct",
+  );
   assert.deepEqual(request.allowCredentials, []);
   assert.equal(request.userVerification, "required");
   assert.throws(() => registrationOptions({ rpId, rpName: "x", user: { id: "x".repeat(65), name: "ada" } }));
@@ -274,7 +342,8 @@ describe("verifyRegistration rejects", () => {
     ["a missing UP flag", { flags: 0x44 }, /user not present/],
     ["a missing UV flag when required", { flags: 0x41 }, /user not verified/],
     ["a get() response", { type: "webauthn.get" }, /type is not webauthn.create/],
-    ["attestation formats other than none", { fmt: "packed" }, /unsupported attestation format "packed"/],
+    ["attestation formats other than none and packed", { fmt: "tpm" }, /unsupported attestation format "tpm"/],
+    ["a packed attestation without alg and sig", { fmt: "packed" }, /invalid packed attestation statement/],
     ["an empty credential id", { rawId: new Uint8Array() }, /credential id length/],
     ["a credential id over 1023 bytes", { rawId: new Uint8Array(1024) }, /credential id length/],
     ["bytes after the public key without the ED flag", { trailing: [0] }, /after the public key/],
@@ -377,4 +446,76 @@ describe("verifyAuthentication rejects", () => {
       message: /credential id/,
     });
   });
+});
+
+const attestationKeys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+  "sign",
+  "verify",
+])) as CryptoKeyPair;
+const certificate = await attestationCertificate(attestationKeys);
+const caCertificate = await attestationCertificate(attestationKeys, { ca: true });
+const otherAaguidCertificate = await attestationCertificate(attestationKeys, { aaguid: new Uint8Array(16) });
+const v1Certificate = await attestationCertificate(attestationKeys, { v1: true });
+
+describe("packed attestation", () => {
+  const challenge = "registration-challenge";
+  const expected = { challenge, origin, rpId };
+  const uuid = "00112233-4455-6677-8899-aabbccddeeff";
+
+  for (const [name, alg] of [
+    ["ES256", -7],
+    ["RS256", -257],
+    ["EdDSA", -8],
+  ] as const) {
+    test(`${name} self attestation`, async () => {
+      const device = await authenticator(alg);
+      const credential = await verifyRegistration(await device.create(challenge, { packed: {} }), expected);
+
+      assert.deepEqual(credential.attestation, { fmt: "packed", aaguid: uuid, x5c: [] });
+    });
+  }
+
+  test("full attestation returns the certificates, for the app to check their trust", async () => {
+    const device = await authenticator(-7);
+
+    for (const leaf of [certificate, await attestationCertificate(attestationKeys, { aaguid: null })]) {
+      // Only the first certificate is the attestation certificate; the rest of the chain may be CAs.
+      const x5c = [leaf, caCertificate];
+      const response = await device.create(challenge, { packed: { key: attestationKeys.privateKey, x5c } });
+      const credential = await verifyRegistration(response, expected);
+
+      assert.deepEqual(credential.attestation, { fmt: "packed", aaguid: uuid, x5c: x5c.map(b64) });
+    }
+
+    // The hand-built certificates are real X.509: Node (OpenSSL) reads them.
+    assert.equal(new X509Certificate(certificate).ca, false);
+    assert.equal(new X509Certificate(caCertificate).ca, true);
+  });
+
+  const key = attestationKeys.privateKey;
+
+  for (const [name, packed, message] of [
+    ["self attestation with another alg than the public key's", { alg: -257 }, /alg does not match/],
+    ["self attestation signed by another key", { key }, /invalid attestation signature/],
+    ["full attestation not signed by the certificate's key", { x5c: [certificate] }, /invalid attestation signature/],
+    ["full attestation with an alg the certificate key cannot use", { key, x5c: [certificate], alg: -257 }, /alg -257/],
+    ["a certificate AAGUID other than authData's", { key, x5c: [otherAaguidCertificate] }, /AAGUID does not match/],
+    ["a CA certificate", { key, x5c: [caCertificate] }, /is a CA/],
+    ["a version 1 certificate", { key, x5c: [v1Certificate] }, /version 3/],
+    [
+      "x5c that is not a certificate",
+      { key, x5c: [Buffer.from([0x30, 0x05, 0x02])] },
+      /invalid attestation certificate/,
+    ],
+    ["an empty x5c", { key, x5c: [] }, /invalid packed attestation x5c/],
+  ] as [string, Overrides["packed"], RegExp][]) {
+    test(`rejects ${name}`, async () => {
+      const device = await authenticator(-7);
+
+      await assert.rejects(verifyRegistration(await device.create(challenge, { packed }), expected), {
+        name: "PasskeyError",
+        message,
+      });
+    });
+  }
 });

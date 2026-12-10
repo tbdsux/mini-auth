@@ -28,6 +28,8 @@ export interface RegistrationOptionsInput {
   userVerification?: UserVerification;
   /** Milliseconds. */
   timeout?: number;
+  /** Defaults to `"none"`. `"direct"` asks for the authenticator's attestation, to learn its model (see the README). */
+  attestation?: "none" | "direct";
 }
 
 /** `PublicKeyCredentialCreationOptionsJSON`, for `PublicKeyCredential.parseCreationOptionsFromJSON`. */
@@ -39,7 +41,7 @@ export interface CreationOptionsJSON {
   timeout?: number;
   excludeCredentials: { type: "public-key"; id: string; transports?: string[] }[];
   authenticatorSelection: { residentKey: "preferred"; userVerification: UserVerification };
-  attestation: "none";
+  attestation: "none" | "direct";
 }
 
 export interface AuthenticationOptionsInput {
@@ -95,6 +97,11 @@ export interface Credential {
   algorithm: number;
   signCount: number;
   transports: string[];
+  /**
+   * Only for a `packed` attestation: its signature and certificate fields are checked, its trust is not (see the README).
+   * `aaguid` is the authenticator model's UUID; `x5c` holds the base64url DER certificates, empty for self attestation.
+   */
+  attestation?: { fmt: "packed"; aaguid: string; x5c: string[] };
 }
 
 export type StoredCredential = Pick<Credential, "credentialId" | "publicKey" | "signCount">;
@@ -106,6 +113,15 @@ const UP = 0x01;
 const UV = 0x04;
 const AT = 0x40;
 const ED = 0x80;
+// OIDs as hex DER contents: 2.5.29.19 basicConstraints and 1.3.6.1.4.1.45724.1.1.4 id-fido-gen-ce-aaguid.
+const BASIC_CONSTRAINTS = "551d13";
+const AAGUID_EXTENSION = "2b0601040182e51c010104";
+
+const KEY_PARAMS: Record<number, EcKeyImportParams | RsaHashedImportParams | Algorithm> = {
+  [ES256]: { name: "ECDSA", namedCurve: "P-256" },
+  [RS256]: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+  [EDDSA]: { name: "Ed25519" },
+};
 
 /** Options for `navigator.credentials.create()`. Save `challenge` in the user's session. */
 export function registrationOptions(input: RegistrationOptionsInput): CreationOptionsJSON {
@@ -125,7 +141,7 @@ export function registrationOptions(input: RegistrationOptionsInput): CreationOp
     timeout: input.timeout,
     excludeCredentials: descriptors(input.excludeCredentials),
     authenticatorSelection: { residentKey: "preferred", userVerification: input.userVerification ?? "required" },
-    attestation: "none",
+    attestation: input.attestation ?? "none",
   };
 }
 
@@ -142,12 +158,13 @@ export function authenticationOptions(input: AuthenticationOptionsInput): Reques
 
 /**
  * Verifies a registration and returns the credential to store.
- * Only the `none` attestation format is accepted (the options request it): attestation statements are not verified.
+ * Accepts the `none` and `packed` attestation formats. A packed statement is verified, but whether its certificate
+ * chains to a trusted root is left to you: see `Credential.attestation`.
  */
 export async function verifyRegistration(response: RegistrationResponse, expected: Expected): Promise<Credential> {
   if (response?.type !== "public-key") throw new PasskeyError("not a public-key credential");
 
-  await checkClientData(response.response?.clientDataJSON, "webauthn.create", expected);
+  const clientData = await checkClientData(response.response?.clientDataJSON, "webauthn.create", expected);
   const attestation = decode(response.response.attestationObject, "attestationObject");
   const { value, end } = cbor(attestation, 0);
 
@@ -157,10 +174,13 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
   const attStmt = value.get("attStmt");
   const authData = value.get("authData");
 
-  if (fmt !== "none") throw new PasskeyError(`unsupported attestation format ${JSON.stringify(fmt)}, only "none"`);
+  if (fmt !== "none" && fmt !== "packed") {
+    throw new PasskeyError(`unsupported attestation format ${JSON.stringify(fmt)}, only "none" and "packed"`);
+  }
 
-  if (!(attStmt instanceof Map) || attStmt.size > 0)
-    throw new PasskeyError("none attestation must have an empty attStmt");
+  if (!(attStmt instanceof Map)) throw new PasskeyError("invalid attStmt");
+
+  if (fmt === "none" && attStmt.size > 0) throw new PasskeyError("none attestation must have an empty attStmt");
 
   if (!(authData instanceof Uint8Array)) throw new PasskeyError("invalid authData");
 
@@ -185,16 +205,26 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
 
   if (credentialId !== response.id) throw new PasskeyError("credential id does not match authData");
 
-  const { algorithm } = await importCoseKey(publicKey);
+  const { key, algorithm } = await importCoseKey(publicKey);
   const transports = response.response.transports;
 
-  return {
+  const credential: Credential = {
     credentialId,
     publicKey: base64UrlEncode(publicKey),
     algorithm,
     signCount,
     transports: Array.isArray(transports) ? transports.filter((t) => typeof t === "string") : [],
   };
+
+  if (fmt === "packed") {
+    const x5c = await verifyPacked(attStmt, authData, clientData, key, algorithm);
+    // As a UUID, the form the FIDO Metadata Service uses.
+    const aaguid = hex(authData.subarray(37, 53)).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+
+    credential.attestation = { fmt, aaguid, x5c };
+  }
+
+  return credential;
 }
 
 /**
@@ -216,13 +246,8 @@ export async function verifyAuthentication(
   const { key, algorithm } = await importCoseKey(decode(credential.publicKey, "publicKey"));
   const signature = decode(response.response.signature, "signature");
   const data = new Uint8Array([...authData, ...(await sha256(clientData))]);
-  // ECDSA signatures are DER-encoded; WebCrypto wants raw r||s.
-  const valid =
-    algorithm === ES256
-      ? await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(signature), data)
-      : await crypto.subtle.verify(key.algorithm, key, signature, data);
 
-  if (!valid) throw new PasskeyError("invalid signature");
+  if (!(await verifySignature(key, algorithm, signature, data))) throw new PasskeyError("invalid signature");
 
   // Authenticators without a counter (most synced passkeys) always send 0.
   if ((signCount || credential.signCount) && signCount <= credential.signCount) {
@@ -278,26 +303,162 @@ async function importCoseKey(cose: Uint8Array<ArrayBuffer>): Promise<{ key: Cryp
 
   const [kty, alg, a, b, c] = [1, 3, -1, -2, -3].map((label) => k.get(label));
   let jwk: JsonWebKey;
-  let params: EcKeyImportParams | RsaHashedImportParams | Algorithm;
 
   if (alg === ES256 && kty === 2 && a === 1 && b instanceof Uint8Array && c instanceof Uint8Array) {
     jwk = { kty: "EC", crv: "P-256", x: base64UrlEncode(b), y: base64UrlEncode(c) };
-    params = { name: "ECDSA", namedCurve: "P-256" };
   } else if (alg === RS256 && kty === 3 && a instanceof Uint8Array && a.length >= 256 && b instanceof Uint8Array) {
     jwk = { kty: "RSA", n: base64UrlEncode(a), e: base64UrlEncode(b) };
-    params = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
   } else if (alg === EDDSA && kty === 1 && a === 6 && b instanceof Uint8Array) {
     jwk = { kty: "OKP", crv: "Ed25519", x: base64UrlEncode(b) };
-    params = { name: "Ed25519" };
   } else {
     throw new PasskeyError(`unsupported public key (alg ${String(alg)})`);
   }
 
   try {
-    return { key: await crypto.subtle.importKey("jwk", jwk, params, false, ["verify"]), algorithm: alg as number };
+    return { key: await crypto.subtle.importKey("jwk", jwk, KEY_PARAMS[alg]!, false, ["verify"]), algorithm: alg };
   } catch {
     throw new PasskeyError("invalid public key");
   }
+}
+
+/**
+ * Verifies a packed attestation statement (WebAuthn §8.2) and returns its certificates as base64url,
+ * empty for self attestation. Trust in the certificates (chain, root, revocation) is left to the app.
+ */
+async function verifyPacked(
+  attStmt: Map<CborValue, CborValue>,
+  authData: Uint8Array<ArrayBuffer>,
+  clientData: Uint8Array<ArrayBuffer>,
+  credentialKey: CryptoKey,
+  credentialAlgorithm: number,
+): Promise<string[]> {
+  const alg = attStmt.get("alg");
+  const sig = attStmt.get("sig");
+  const x5c = attStmt.get("x5c");
+
+  if (typeof alg !== "number" || !(sig instanceof Uint8Array)) {
+    throw new PasskeyError("invalid packed attestation statement");
+  }
+
+  const data = new Uint8Array([...authData, ...(await sha256(clientData))]);
+  let key = credentialKey;
+  let certs: Uint8Array<ArrayBuffer>[] = [];
+
+  if (x5c === undefined) {
+    // Self attestation: signed by the credential key itself.
+    if (alg !== credentialAlgorithm) throw new PasskeyError("attestation alg does not match the credential public key");
+  } else {
+    if (!Array.isArray(x5c) || x5c.length === 0 || !x5c.every((cert) => cert instanceof Uint8Array)) {
+      throw new PasskeyError("invalid packed attestation x5c");
+    }
+
+    certs = x5c as Uint8Array<ArrayBuffer>[];
+    const spki = attestationCertificateKey(certs[0]!, authData.subarray(37, 53));
+
+    try {
+      key = await crypto.subtle.importKey("spki", spki, KEY_PARAMS[alg]!, false, ["verify"]);
+    } catch {
+      throw new PasskeyError(`attestation certificate key does not match alg ${alg}`);
+    }
+  }
+
+  if (!(await verifySignature(key, alg, sig, data))) throw new PasskeyError("invalid attestation signature");
+
+  return certs.map((cert) => base64UrlEncode(cert));
+}
+
+/**
+ * Checks what WebAuthn §8.2.1 asks of a packed attestation certificate without a trust store (X.509 v3,
+ * basic constraints CA false, an id-fido-gen-ce-aaguid that matches authData) and returns its SubjectPublicKeyInfo.
+ */
+function attestationCertificateKey(cert: Uint8Array<ArrayBuffer>, aaguid: Uint8Array): Uint8Array<ArrayBuffer> {
+  try {
+    // Certificate: SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
+    const [tbs] = derItems(derItems(cert)[0]!.body);
+    // version, serialNumber, signature, issuer, validity, subject, subjectPublicKeyInfo, then the optional fields.
+    const [version, , , , , , spki, ...optional] = derItems(tbs!.body);
+
+    // [0] EXPLICIT INTEGER 2 means v3.
+    if (version?.tag !== 0xa0 || hex(version.body) !== "020102") {
+      throw new PasskeyError("attestation certificate is not X.509 version 3");
+    }
+
+    // [3] EXPLICIT SEQUENCE OF Extension: SEQUENCE { extnID, critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }
+    const [extensions] = derItems(optional.find((item) => item.tag === 0xa3)?.body ?? new Uint8Array());
+
+    for (const extension of derItems(extensions?.body ?? new Uint8Array())) {
+      const [id, ...fields] = derItems(extension.body);
+      const oid = hex(id!.body);
+
+      if (oid !== BASIC_CONSTRAINTS && oid !== AAGUID_EXTENSION) continue;
+
+      const critical = fields.length === 2 && fields[0]!.body[0] !== 0;
+      // extnValue wraps the DER of the extension's value.
+      const [value] = derItems(fields.at(-1)!.body);
+
+      if (oid === BASIC_CONSTRAINTS) {
+        // BasicConstraints: SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER OPTIONAL }
+        const [ca] = derItems(value!.body);
+
+        if (ca?.tag === 0x01 && ca.body[0] !== 0) throw new PasskeyError("attestation certificate is a CA");
+      } else if (critical || value!.tag !== 0x04 || hex(value!.body) !== hex(aaguid)) {
+        throw new PasskeyError("attestation certificate AAGUID does not match authData");
+      }
+    }
+
+    return spki!.raw;
+  } catch (error) {
+    throw error instanceof PasskeyError ? error : new PasskeyError("invalid attestation certificate");
+  }
+}
+
+/** Splits DER into its top-level elements: tag, contents, and the whole element. Throws on truncated input. */
+function derItems(
+  bytes: Uint8Array<ArrayBuffer>,
+): { tag: number; body: Uint8Array<ArrayBuffer>; raw: Uint8Array<ArrayBuffer> }[] {
+  const items = [];
+  let pos = 0;
+
+  while (pos < bytes.length) {
+    const start = pos;
+    // A missing length byte reads as 0x80 (indefinite), which is rejected.
+    let length = bytes[pos + 1] ?? 0x80;
+
+    pos += 2;
+
+    // Long form: 0x81 to 0x83 say how many length bytes follow, plenty for a certificate.
+    if (length > 0x80 && length < 0x84) {
+      const size = length - 0x80;
+
+      length = 0;
+
+      for (const byte of bytes.subarray(pos, (pos += size))) length = length * 256 + byte;
+    } else if (length >= 0x80) {
+      throw new Error("unsupported DER length");
+    }
+
+    if (pos + length > bytes.length) throw new Error("truncated DER");
+
+    items.push({ tag: bytes[start]!, body: bytes.subarray(pos, (pos += length)), raw: bytes.subarray(start, pos) });
+  }
+
+  return items;
+}
+
+/** ECDSA signatures are DER-encoded; Web Crypto wants raw r||s. */
+async function verifySignature(
+  key: CryptoKey,
+  algorithm: number,
+  signature: Uint8Array<ArrayBuffer>,
+  data: Uint8Array<ArrayBuffer>,
+): Promise<boolean> {
+  return algorithm === ES256
+    ? crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(signature), data)
+    : crypto.subtle.verify(key.algorithm, key, signature, data);
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** DER `SEQUENCE { INTEGER r, INTEGER s }` to the 64-byte r||s of a P-256 signature. */
