@@ -280,6 +280,25 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  examples/hono-rate-limit:
+    dependencies:
+      '@hono/node-server':
+        specifier: ^2.1.11
+        version: 2.1.11(hono@4.13.22)
+      '@tbdhdev/auth-rate-limit':
+        specifier: workspace:*
+        version: link:../../packages/rate-limit
+      hono:
+        specifier: ^4.13.0
+        version: 4.13.22
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   examples/nextjs-magic-link:
     dependencies:
       '@tbdhdev/auth-magic-link':
