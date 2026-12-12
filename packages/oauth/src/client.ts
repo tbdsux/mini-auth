@@ -306,6 +306,8 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     });
 
     next.refreshToken ??= old.refreshToken;
+    // RFC 6749 §5.1: the server may leave `scope` out when it is what was asked for, or unchanged.
+    next.scopes ??= options.scopes ?? old.scopes;
 
     if (next.idToken) {
       next.idTokenClaims = await this.verifyIdToken(next.idToken);

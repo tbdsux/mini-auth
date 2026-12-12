@@ -162,6 +162,12 @@ test("refresh keeps the old refresh token and surfaces OAuth errors", async () =
   assert.equal(tokens.refreshToken, "rt1");
   assert.equal(last?.body.get("client_id"), "c");
 
+  // The server sent no `scope`: the old scopes stay, or the narrower ones that were asked for.
+  const old = { accessToken: "at1", tokenType: "Bearer", refreshToken: "rt1", scopes: ["read", "write"], raw: {} };
+
+  assert.deepEqual((await client.refresh(old)).scopes, ["read", "write"]);
+  assert.deepEqual((await client.refresh(old, { scopes: ["read"] })).scopes, ["read"]);
+
   const error = await client.refresh("bad").catch((e: unknown) => e);
 
   assert.ok(error instanceof OAuth2Error);
