@@ -1,0 +1,15 @@
+{
+  "name": "@tbdhdev/auth-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/sync.ts && astro dev",
+    "build": "node scripts/sync.ts && astro build",
+    "preview": "astro preview"
+  },
+  "devDependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "@types/node": "^24.19.2",
+    "astro": "^7.2.10"
+  }
+}

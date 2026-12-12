@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - examples/*
+  - docs
 
 # A plain version range (not just `workspace:*`) resolves to the local package when its version matches.
 linkWorkspacePackages: true
