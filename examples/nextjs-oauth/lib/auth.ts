@@ -13,6 +13,9 @@ export const github = new GitHubClient({
   clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
 });
 
+// The callback URL is built from config, never from the request, whose host a proxy or the client can change.
+export const redirectUri = new URL("/callback", process.env.APP_URL || "http://localhost:3000").href;
+
 // Next.js can load this module more than once, so the dev fallback lives on globalThis to stay the same secret.
 const dev = globalThis as { devSessionSecret?: string };
 

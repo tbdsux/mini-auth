@@ -1,5 +1,5 @@
 import { OAuth2Error } from "@tbdhdev/auth-oauth";
-import { github, oauthChecks, type Session, session } from "../../lib/auth";
+import { github, oauthChecks, redirectUri, type Session, session } from "../../lib/auth";
 
 export async function GET(request: Request) {
   const checks = await oauthChecks.get(request);
@@ -7,7 +7,6 @@ export async function GET(request: Request) {
   if (!checks) return new Response("Sign-in expired, start again", { status: 400 });
 
   try {
-    const redirectUri = new URL("/callback", request.url).href;
     const tokens = await github.callback(request.url, { redirectUri, ...checks });
     const user = await github.getUser(tokens.accessToken);
     const data: Session = { login: user.login, name: user.name, avatarUrl: user.avatar_url };

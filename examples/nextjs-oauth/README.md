@@ -40,6 +40,7 @@ If you deny access on GitHub, or the callback's `state` doesn't match, the callb
 | `GITHUB_CLIENT_ID`     | From your GitHub OAuth app                                                                            |
 | `GITHUB_CLIENT_SECRET` | From your GitHub OAuth app                                                                            |
 | `SESSION_SECRET`       | Encrypts the session and state cookies; 32+ characters. If empty, a random one is made on each start. |
+| `APP_URL`              | Where the app is served, default `http://localhost:3000`. The callback URL is built from it.          |
 
 ## Where to look
 

@@ -1,7 +1,6 @@
-import { github, oauthChecks } from "../../lib/auth";
+import { github, oauthChecks, redirectUri } from "../../lib/auth";
 
-export async function GET(request: Request) {
-  const redirectUri = new URL("/callback", request.url).href;
+export async function GET() {
   const { url, state, codeVerifier } = await github.authorize({ redirectUri });
 
   return new Response(null, {
