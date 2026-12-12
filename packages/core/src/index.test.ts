@@ -10,7 +10,7 @@ test("base64url round-trips, including input too large to spread", () => {
 });
 
 test("base64UrlDecode rejects other spellings", () => {
-  for (const value of ["-_8=", "+/8", "-_ 8", "A"]) assert.throws(() => base64UrlDecode(value), TypeError, value);
+  for (const value of ["-_8=", "+/8", "-_ 8", "A", "QR"]) assert.throws(() => base64UrlDecode(value), TypeError, value);
 });
 
 test("sha256 hashes strings as UTF-8", async () => {

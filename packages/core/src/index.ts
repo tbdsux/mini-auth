@@ -17,11 +17,18 @@ export function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> {
   // atob also takes "+", "/", "=" and whitespace, which would let one value be written several ways.
   if (!/^[\w-]*$/.test(value)) throw new TypeError("invalid base64url");
 
+  let bytes: Uint8Array<ArrayBuffer>;
+
   try {
-    return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   } catch {
     throw new TypeError("invalid base64url");
   }
+
+  // atob ignores unused trailing bits ("QR" decodes like "QQ"), which is one more way to write a value.
+  if (base64UrlEncode(bytes) !== value) throw new TypeError("invalid base64url");
+
+  return bytes;
 }
 
 /** SHA-256 of `data` (a string is UTF-8 encoded). */
