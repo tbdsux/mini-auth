@@ -39,6 +39,11 @@ export function countAttempt(key: string, limit: number, window: number): boolea
   return current.count <= limit;
 }
 
+/** Clears `key`'s count after a successful sign-in, so only failures add up. */
+export function resetAttempts(key: string): void {
+  attempts.delete(key);
+}
+
 // shortcut: without SESSION_SECRET a random one per process signs everyone out on restart; always set it in production.
 export const {
   get: getSession,

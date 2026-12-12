@@ -10,7 +10,15 @@ import {
   verifyToken,
 } from "@tbdhdev/auth-magic-link";
 import { redirect } from "next/navigation";
-import { APP_URL, clearSession, countAttempt, setSession, takeVerification, verifications } from "../lib/auth";
+import {
+  APP_URL,
+  clearSession,
+  countAttempt,
+  resetAttempts,
+  setSession,
+  takeVerification,
+  verifications,
+} from "../lib/auth";
 
 const TTL = 10 * 60;
 const MAX_ATTEMPTS = 5;
@@ -41,7 +49,7 @@ export async function signInWithCode(form: FormData) {
   const code = String(form.get("code") ?? "").trim();
 
   // Count the attempt before checking, so guesses are limited even when they race. It counts per email, so a new code
-  // doesn't reset it.
+  // doesn't reset it; only a successful sign-in does.
   if (!countAttempt(`login-code:${email}`, MAX_ATTEMPTS, TTL)) redirect("/?error=attempts");
 
   const { identifier, value } = await codeLookup(email, code);
@@ -50,6 +58,7 @@ export async function signInWithCode(form: FormData) {
 
   if (!row || !(await verifyCode(code, row))) redirect(`/?sent=${encodeURIComponent(email)}&error=code`);
 
+  resetAttempts(`login-code:${email}`);
   await setSession({ email });
   redirect("/");
 }
