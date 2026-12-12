@@ -62,6 +62,28 @@ test("a tenant domain name admits only the tenant it resolves to", async () => {
   await assert.rejects(unknown.verifyIdToken(idToken(contoso)), { code: "invalid_response" });
 });
 
+test("logoutUrl and deviceAuthorization use the tenant's endpoints", async () => {
+  const urls: string[] = [];
+  const client = new MicrosoftClient({
+    clientId: "app",
+    tenant: contoso,
+    fetch: async (input) => {
+      urls.push(String(input));
+
+      return Response.json({ device_code: "d", user_code: "u", verification_uri: "https://x", expires_in: 900 });
+    },
+  });
+  const logout = await client.logoutUrl({ postLogoutRedirectUri: "https://app.example/" });
+
+  assert.equal(
+    String(logout),
+    `https://login.microsoftonline.com/${contoso}/oauth2/v2.0/logout?client_id=app&post_logout_redirect_uri=https%3A%2F%2Fapp.example%2F`,
+  );
+
+  assert.equal((await client.deviceAuthorization()).userCode, "u");
+  assert.deepEqual(urls, [`https://login.microsoftonline.com/${contoso}/oauth2/v2.0/devicecode`]);
+});
+
 test("consumers and organizations admit only their kind of account", async () => {
   const personal = "9188040d-6c67-4c5b-b112-36a304b66dad";
   const consumers = new MicrosoftClient({ clientId: "app", tenant: "consumers", fetch });

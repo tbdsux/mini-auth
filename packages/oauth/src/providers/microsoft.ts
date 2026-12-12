@@ -51,6 +51,8 @@ export class MicrosoftClient extends OidcProvider<MicrosoftClaims> {
             authorizationEndpoint: `${AUTHORITY}/${tenant}/oauth2/v2.0/authorize`,
             tokenEndpoint: `${AUTHORITY}/${tenant}/oauth2/v2.0/token`,
             jwksUri: `${AUTHORITY}/${tenant}/discovery/v2.0/keys`,
+            deviceAuthorizationEndpoint: `${AUTHORITY}/${tenant}/oauth2/v2.0/devicecode`,
+            endSessionEndpoint: `${AUTHORITY}/${tenant}/oauth2/v2.0/logout`,
             // The issuer embeds the account's tenant, so it is checked against the token's own `tid`.
             // `consumers`, `organizations` or a tenant ID must also match.
             idTokenIssuers: (iss, claims) =>
