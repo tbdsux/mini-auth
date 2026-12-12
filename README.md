@@ -1,6 +1,6 @@
 # @tbdhdev/auth
 
-Zero-dependency auth building blocks for Node 24+ and edge runtimes, published as `@tbdhdev/auth-*` on npm. Each package does one job and runs on web-standard APIs only.
+Zero-dependency auth building blocks for Node 24+ and edge runtimes. Each package does one job and runs on web-standard APIs only.
 
 | Package                                                 | Description                                             |
 | ------------------------------------------------------- | ------------------------------------------------------- |
@@ -27,6 +27,4 @@ pnpm format     # oxfmt
 pnpm lint:fix   # oxlint autofix
 ```
 
-[`packages/core`](packages/core) is an internal workspace package of helpers the others share (base64url, SHA-256, random tokens, constant-time compare). It is never published to npm: each package lists it as a devDependency and its build inlines it.
-
-Release a package by pushing a `<folder>@<version>` tag, e.g. `oauth@0.2.0` publishes `@tbdhdev/auth-oauth`.
+[`packages/core`](packages/core) is an internal workspace package of helpers the others share (base64url, SHA-256, random tokens, constant-time compare). Each package lists it as a devDependency and its build inlines it, so every package stays dependency-free.
