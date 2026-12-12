@@ -67,6 +67,11 @@ test("trusted origins pass, compared by exact origin", () => {
   );
   assert.equal(verifyOrigin(post({ "sec-fetch-site": "cross-site" }), options), false);
   assert.throws(() => verifyOrigin(post({}), { trustedOrigins: ["app.bank.example"] }), TypeError);
+
+  // Their origin is "null", so trusting them would trust every sandboxed iframe.
+  for (const entry of ["file:///x", "chrome-extension://abc", "data:,x"]) {
+    assert.throws(() => verifyOrigin(post({ origin: "null" }), { trustedOrigins: [entry] }), TypeError, entry);
+  }
 });
 
 test("Node and Express requests: plain header objects, host from the Host header", () => {

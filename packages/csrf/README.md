@@ -37,7 +37,7 @@ Everything else returns `false`: `Sec-Fetch-Site: same-site` or `cross-site`, an
 
 ## Options
 
-- `trustedOrigins`: origins whose state-changing requests pass, e.g. `["https://app.example.com"]` for a frontend on another subdomain. Scheme, host and port must match the browser's `Origin` exactly; a trailing slash or path is ignored. An entry that isn't a URL throws.
+- `trustedOrigins`: origins whose state-changing requests pass, e.g. `["https://app.example.com"]` for a frontend on another subdomain. Scheme, host and port must match the browser's `Origin` exactly; a trailing slash or path is ignored. An entry that isn't a URL, or has no origin (`file:`, `data:`, `chrome-extension:`, whose origin is `null` like a sandboxed iframe's), throws.
 
 ## Why no tokens
 

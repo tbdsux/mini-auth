@@ -22,7 +22,7 @@ export type RequestLike = WebRequest | NodeRequest;
 export interface CsrfOptions {
   /**
    * Other origins whose requests may change state, e.g. `https://app.example.com` for a frontend on another
-   * subdomain. Scheme, host and port must match. An invalid URL throws.
+   * subdomain. Scheme, host and port must match. An invalid URL, or one without an origin such as `file:///`, throws.
    */
   trustedOrigins?: string[];
 }
@@ -36,7 +36,14 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  */
 export function verifyOrigin(request: RequestLike, options: CsrfOptions = {}): boolean {
   // Parsed before anything else, so a bad entry throws on the first request instead of only on cross-origin ones.
-  const trusted = (options.trustedOrigins ?? []).map((origin) => new URL(origin).origin);
+  const trusted = (options.trustedOrigins ?? []).map((entry) => {
+    const { origin } = new URL(entry);
+
+    // file:, data: or chrome-extension: URLs have the origin "null", which every sandboxed iframe sends.
+    if (origin === "null") throw new TypeError(`trustedOrigins entry has no origin: ${entry}`);
+
+    return origin;
+  });
 
   if (SAFE_METHODS.has(request.method?.toUpperCase() ?? "")) return true;
 
