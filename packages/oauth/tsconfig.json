@@ -1,0 +1,5 @@
+{
+  // Editors open this file: library sources resolve to tsconfig.lib.json (no Node types), tests to tsconfig.test.json.
+  "files": [],
+  "references": [{ "path": "./tsconfig.lib.json" }, { "path": "./tsconfig.test.json" }]
+}

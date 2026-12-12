@@ -1,0 +1,19 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Installs pnpm from packageManager and Node from .nvmrc, then runs pnpm install.
+      - uses: pnpm/setup@v3
+        with:
+          require-lockfile: true
+      - run: pnpm check
+      # Examples import each package's dist, so a broken export only shows up after a build.
+      - run: pnpm build && pnpm -r --filter "./examples/**" typecheck

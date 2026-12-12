@@ -1,0 +1,26 @@
+name: release
+
+on:
+  push:
+    # One tag per package release: <folder>@<version>, e.g. oauth@0.2.0 publishes packages/oauth.
+    tags: ["*@*"]
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the job request the OIDC token npm trusted publishing checks.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      # Installs pnpm from packageManager and Node from .nvmrc, then runs pnpm install.
+      - uses: pnpm/setup@v3
+        with:
+          require-lockfile: true
+      # Fail fast when the tag and package.json disagree, instead of publishing the package.json version.
+      - run: test "$(node -p "require('./packages/${GITHUB_REF_NAME%@*}/package.json').version")" = "${GITHUB_REF_NAME##*@}"
+      # No npm token: pnpm trades the job's OIDC token for a short-lived one (npm trusted publishing, set per package
+      # on npmjs.com). The publisher is stage-only: this uploads the version, a maintainer approves it with 2FA.
+      # prepublishOnly runs the workspace pnpm check and pnpm build first. --no-git-checks: a tag checkout is a detached HEAD, not main.
+      - run: cd "packages/${GITHUB_REF_NAME%@*}" && pnpm stage publish --access public --no-git-checks

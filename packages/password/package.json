@@ -1,0 +1,40 @@
+{
+  "name": "@tbdhdev/auth-password",
+  "version": "0.1.0",
+  "description": "Zero-dependency PBKDF2 and scrypt password hashing and breached-password checks for Node 24+ and edge runtimes",
+  "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/password",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tbdsux/mini-auth.git",
+    "directory": "packages/password"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "node --test 'src/**/*.test.ts'",
+    "check": "pnpm typecheck && pnpm test && pnpm test:edge",
+    "prepublishOnly": "pnpm -w check && pnpm build",
+    "test:edge": "tsdown && node --test test/edge.test.ts"
+  },
+  "devDependencies": {
+    "@tbdhdev/auth-core": "workspace:*",
+    "@types/node": "^24.19.2",
+    "miniflare": "^4.20260730.0",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

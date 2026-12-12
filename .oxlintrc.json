@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "node", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "jsPlugins": ["@stylistic/eslint-plugin"],
+  "rules": {
+    // Sequential awaits here are deliberate: ordered fallbacks and first-match searches.
+    "no-await-in-loop": "off",
+    // Stylesheets are imported for their side effect (Next.js loads global CSS this way).
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    // House style: a blank line separates each piece of logic. Control flow and declarations
+    // stand apart; consecutive declarations or plain calls stay grouped. `pnpm lint:fix` applies it.
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      {
+        "blankLine": "always",
+        "prev": "*",
+        "next": ["if", "for", "while", "do", "switch", "try", "block-like", "return"]
+      },
+      { "blankLine": "always", "prev": ["if", "for", "while", "do", "switch", "try", "block-like"], "next": "*" },
+      { "blankLine": "always", "prev": ["const", "let"], "next": "*" },
+      { "blankLine": "any", "prev": ["const", "let"], "next": ["const", "let"] }
+    ]
+  },
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "overrides": [
+    {
+      // Express 5 passes rejected promises from async handlers to its error handler; the rule is for Express 4.
+      "files": ["examples/express-*/**"],
+      "rules": { "oxc/no-async-endpoint-handlers": "off" }
+    }
+  ],
+  "ignorePatterns": ["dist", "routeTree.gen.ts"]
+}

@@ -1,0 +1,5 @@
+.astro
+# Written by `pnpm sync` from the repo's READMEs.
+src/content/docs/index.md
+src/content/docs/examples.md
+src/content/docs/packages/

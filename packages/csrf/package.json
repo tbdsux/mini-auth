@@ -1,0 +1,37 @@
+{
+  "name": "@tbdhdev/auth-csrf",
+  "version": "0.1.0",
+  "description": "Zero-dependency CSRF protection from Fetch Metadata and Origin headers, for Node 24+ and edge runtimes",
+  "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/csrf",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tbdsux/mini-auth.git",
+    "directory": "packages/csrf"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "node --test 'src/**/*.test.ts'",
+    "check": "pnpm typecheck && pnpm test",
+    "prepublishOnly": "pnpm -w check && pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

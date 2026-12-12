@@ -1,0 +1,9 @@
+node_modules
+dist
+.next
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+# Written by `next dev` on every run.
+examples/nextjs-*/AGENTS.md
