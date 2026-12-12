@@ -8,15 +8,19 @@ export interface SealOptions {
   secrets: string[];
   /** Seconds until the token expires. */
   maxAge: number;
+  /** Binds the token to one use, such as a cookie name: `unseal` then needs the same purpose. A token sealed without one unseals for any purpose. */
+  purpose?: string;
 }
 
 export interface UnsealOptions {
   /** Every secret that may have sealed the token, newest first. */
   secrets: string[];
+  /** The `purpose` the token was sealed with. */
+  purpose?: string;
 }
 
 /** Encrypts `data` (anything JSON can hold) into a compact token: `v1.<key id>.<iv + ciphertext>`. */
-export async function seal(data: unknown, { secrets, maxAge }: SealOptions): Promise<string> {
+export async function seal(data: unknown, { secrets, maxAge, purpose }: SealOptions): Promise<string> {
   checkSecrets(secrets);
 
   if (!(maxAge > 0 && Number.isFinite(maxAge))) throw new Error("maxAge must be a positive number of seconds");
@@ -26,7 +30,7 @@ export async function seal(data: unknown, { secrets, maxAge }: SealOptions): Pro
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = encoder.encode(JSON.stringify({ d: data, e: Date.now() + maxAge * 1000 }));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: encoder.encode(header) },
+    { name: "AES-GCM", iv, additionalData: additionalData(header, purpose) },
     key,
     plaintext,
   );
@@ -41,7 +45,7 @@ export async function seal(data: unknown, { secrets, maxAge }: SealOptions): Pro
 /** Decrypts a token from `seal`. Returns null when it is missing, malformed, tampered with, expired or sealed by an unknown secret. */
 export async function unseal<T = unknown>(
   token: string | null | undefined,
-  { secrets }: UnsealOptions,
+  { secrets, purpose }: UnsealOptions,
 ): Promise<T | null> {
   checkSecrets(secrets);
 
@@ -56,12 +60,23 @@ export async function unseal<T = unknown>(
       if (derived.kid !== kid) continue;
 
       const bytes = base64UrlDecode(body);
-      const additionalData = encoder.encode(`${version}.${kid}`);
-      const plaintext = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData },
-        derived.key,
-        bytes.subarray(12),
-      );
+      const decrypt = (sealedFor: string | undefined) =>
+        crypto.subtle.decrypt(
+          {
+            name: "AES-GCM",
+            iv: bytes.subarray(0, 12),
+            additionalData: additionalData(`${version}.${kid}`, sealedFor),
+          },
+          derived.key,
+          bytes.subarray(12),
+        );
+      const plaintext = await decrypt(purpose).catch((error: unknown) => {
+        if (purpose === undefined) throw error;
+
+        // shortcut: tokens sealed before `purpose` existed carry none, so they unseal for any purpose and sessions
+        // survive the upgrade. Remove this in the next breaking release, once those tokens have expired.
+        return decrypt(undefined);
+      });
       const { d, e } = JSON.parse(new TextDecoder().decode(plaintext));
 
       // `seal(undefined)` stores no `d`: return null, as the type promises.
@@ -78,6 +93,11 @@ export function checkSecrets(secrets: string[]): void {
   if (!secrets.length || secrets.some((secret) => typeof secret !== "string" || secret.length < 32)) {
     throw new Error("secrets must be a non-empty array of strings with at least 32 characters each");
   }
+}
+
+/** The header, plus the purpose when there is one: the key id never contains a dot, so the two can't be confused. */
+function additionalData(header: string, purpose: string | undefined): Uint8Array<ArrayBuffer> {
+  return encoder.encode(purpose === undefined ? header : `${header}.${purpose}`);
 }
 
 /** HKDF-SHA256 gives a 32-byte AES key plus a 6-byte key id, so the id reveals nothing usable about the key. */

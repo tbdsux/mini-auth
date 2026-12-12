@@ -45,8 +45,10 @@ export function createSession<T = unknown>(options: SessionOptions): Session<T> 
   checkSessionOptions(options);
 
   return {
-    get: (source) => unseal<T>(parseCookies(cookieHeader(source))[cookieName], { secrets }),
-    commit: async (data) => serializeCookie(cookieName, await seal(data, { secrets, maxAge }), { ...cookie, maxAge }),
+    // The cookie name is the purpose, so another session's cookie, sealed with the same secrets, can't be passed off as this one.
+    get: (source) => unseal<T>(parseCookies(cookieHeader(source))[cookieName], { secrets, purpose: cookieName }),
+    commit: async (data) =>
+      serializeCookie(cookieName, await seal(data, { secrets, maxAge, purpose: cookieName }), { ...cookie, maxAge }),
     destroy: () => expired,
   };
 }

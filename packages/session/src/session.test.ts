@@ -64,6 +64,21 @@ test("rotation: the first secret encrypts, every secret decrypts", async () => {
   assert.equal(await unseal(oldToken, { secrets: [newSecret] }), null, "old secret retired");
 });
 
+test("a token only unseals with the purpose it was sealed for", async () => {
+  const secrets = [newSecret];
+  const token = await seal("hi", { secrets, maxAge: 60, purpose: "idp_pending" });
+
+  assert.equal(await unseal(token, { secrets, purpose: "idp_pending" }), "hi");
+
+  for (const purpose of ["idp", "", undefined]) assert.equal(await unseal(token, { secrets, purpose }), null, purpose);
+});
+
+test("a token sealed without a purpose, as before purposes existed, unseals for any purpose", async () => {
+  const token = await seal("old", { secrets: [newSecret], maxAge: 60 });
+
+  for (const purpose of ["idp", undefined]) assert.equal(await unseal(token, { secrets: [newSecret], purpose }), "old");
+});
+
 test("seal(undefined) unseals to null", async () => {
   assert.equal(
     await unseal(await seal(undefined, { secrets: [newSecret], maxAge: 60 }), { secrets: [newSecret] }),

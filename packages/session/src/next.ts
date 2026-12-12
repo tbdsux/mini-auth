@@ -45,9 +45,11 @@ export function nextSession<T = unknown>(options: NextSessionOptions): NextSessi
   const attributes = { domain, path, httpOnly, secure, sameSite: sameSite.toLowerCase() as "strict" | "lax" | "none" };
 
   return {
-    get: async () => unseal<T>((await cookies()).get(cookieName)?.value, { secrets }),
+    get: async () => unseal<T>((await cookies()).get(cookieName)?.value, { secrets, purpose: cookieName }),
     commit: async (data) => {
-      (await cookies()).set(cookieName, await seal(data, { secrets, maxAge }), { ...attributes, maxAge });
+      const token = await seal(data, { secrets, maxAge, purpose: cookieName });
+
+      (await cookies()).set(cookieName, token, { ...attributes, maxAge });
     },
     destroy: async () => {
       (await cookies()).set(cookieName, "", { ...attributes, maxAge: 0 });

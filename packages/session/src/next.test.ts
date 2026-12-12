@@ -61,6 +61,12 @@ test("get returns null for a tampered or foreign cookie", async () => {
   await nextSession({ secrets: ["x".repeat(32)], maxAge: 60, cookies }).commit("hi");
 
   assert.equal(await session.get(), null);
+
+  // Same secrets, another cookie name: its value copied into this cookie must not unseal.
+  await nextSession({ secrets, maxAge: 60, cookieName: "pending", cookies }).commit("hi");
+  jar.get("session")!.value = jar.get("pending")!.value;
+
+  assert.equal(await session.get(), null);
 });
 
 test("cookieName and cookie options are passed through", async () => {

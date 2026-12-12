@@ -101,7 +101,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 return new Response(null, { status: 204, headers: { "Set-Cookie": await session.commit({ userId }) } });
 ```
 
-Form actions and `load` can only set cookies through `cookies.set`, so seal the data directly there: `cookies.set("session", await seal({ userId }, { secrets, maxAge }), { path: "/", maxAge })`.
+Form actions and `load` can only set cookies through `cookies.set`, so seal the data directly there, with the cookie name as `purpose` so `session.get` accepts it: `cookies.set("session", await seal({ userId }, { secrets, maxAge, purpose: "session" }), { path: "/", maxAge })`.
 
 ### Astro
 
@@ -153,15 +153,16 @@ export default {
 
 ## Low-level API
 
-`seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover:
+`seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover. Pass a `purpose` (`createSession` uses the cookie name) when several kinds of token share the secrets: a token only unseals with the purpose it was sealed for, so a half-finished sign-in can't be passed off as a session. A token sealed without a purpose, like every token from before `purpose` existed, still unseals for any purpose, so upgrading signs no one out; until those tokens expire, they can still be swapped between cookies:
 
 ```ts
 import { parseCookies, seal, serializeCookie, unseal } from "@tbdhdev/auth-session";
 
-const token = await seal({ userId: user.id }, { secrets, maxAge });
+const token = await seal({ userId: user.id }, { secrets, maxAge, purpose: "session" });
 response.headers.append("set-cookie", serializeCookie("session", token, { maxAge }));
 
-const data = await unseal<{ userId: string }>(parseCookies(request.headers.get("cookie")).session, { secrets });
+const cookies = parseCookies(request.headers.get("cookie"));
+const data = await unseal<{ userId: string }>(cookies.session, { secrets, purpose: "session" });
 
 response.headers.append("set-cookie", serializeCookie("session", "", { maxAge: 0 }));
 ```
@@ -186,7 +187,7 @@ Removing a secret is also the only way to revoke tokens before they expire: bein
 
 ## Token format
 
-`v1.<key id>.<iv + ciphertext>`, each part base64url. HKDF-SHA256 derives a 256-bit AES-GCM key and a 6-byte key id from each secret; the id picks the secret without trying them all. The IV is 12 random bytes, the expiry is inside the ciphertext, and the `v1.<key id>` header is authenticated as additional data.
+`v1.<key id>.<iv + ciphertext>`, each part base64url. HKDF-SHA256 derives a 256-bit AES-GCM key and a 6-byte key id from each secret; the id picks the secret without trying them all. The IV is 12 random bytes, the expiry is inside the ciphertext, and the `v1.<key id>` header, followed by `.<purpose>` when there is one, is authenticated as additional data.
 
 ## Runtimes
 

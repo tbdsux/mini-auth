@@ -57,6 +57,21 @@ test("get returns null for a missing, tampered, foreign or expired cookie", asyn
   assert.equal(await session.get(cookie), null);
 });
 
+test("get rejects another session's cookie sealed with the same secrets", async () => {
+  const pending = createSession<{ userId: number }>({ secrets, maxAge: 60, cookieName: "pending" });
+  const token = echo(await pending.commit({ userId: 1 })).slice("pending=".length);
+
+  assert.deepEqual(await pending.get(`pending=${token}`), { userId: 1 });
+
+  assert.equal(await session.get(`session=${token}`), null);
+});
+
+test("get still reads a cookie sealed before purposes existed", async () => {
+  const legacy = await seal({ userId: 1 }, { secrets, maxAge: 60 });
+
+  assert.deepEqual(await session.get(`session=${legacy}`), { userId: 1 });
+});
+
 test("destroy expires the cookie with the same attributes", () => {
   assert.equal(session.destroy(), "session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
 });
