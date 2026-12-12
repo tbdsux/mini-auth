@@ -172,10 +172,13 @@ app.post("/signup", async (c) => {
     return c.html(page(`<p role="alert">Enter an email and a password of 8 or more characters.</p>`), 400);
   }
 
+  const passwordHash = await hash(password);
+
+  // Checked after the last await, right before saving, so two sign-ups can't both claim the email.
   // shortcut: this tells anyone which emails have accounts; a real sign-up confirms by email instead.
   if (users.has(email)) return c.html(page(`<p role="alert">That email already has an account.</p>`), 409);
 
-  const user: User = { id: crypto.randomUUID(), email, passwordHash: await hash(password), lastStep: -1 };
+  const user: User = { id: crypto.randomUUID(), email, passwordHash, lastStep: -1 };
 
   users.set(email, user);
 

@@ -39,13 +39,16 @@ app.post("/signup", async (req, res) => {
     return;
   }
 
+  const passwordHash = await hash(password);
+
+  // Checked after the last await, right before saving, so two sign-ups can't both claim the email.
   if (users.has(email)) {
     res.status(400).send(page("That email is taken. <a href='/'>Back</a>"));
 
     return;
   }
 
-  users.set(email, { passwordHash: await hash(password) });
+  users.set(email, { passwordHash });
   await signIn(res, email);
 });
 
