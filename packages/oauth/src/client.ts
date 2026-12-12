@@ -552,6 +552,9 @@ async function fetchNoRedirect(fetchFn: FetchLike, url: string, init: RequestIni
 
   // Browsers and Deno hide a manual redirect as an opaque response with status 0.
   if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    // Free the connection: an unread body keeps it open in Node and Workers.
+    await res.body?.cancel();
+
     throw new OAuth2Error("invalid_response", `${url} redirected; OAuth endpoints must not redirect`, res.status);
   }
 
@@ -576,7 +579,11 @@ async function fetchMetadata(issuer: string, fetchFn: FetchLike): Promise<Server
       },
     );
 
-    if (!res?.ok) continue;
+    if (!res?.ok) {
+      await res?.body?.cancel();
+
+      continue;
+    }
 
     const metadata = await readJson(res);
 

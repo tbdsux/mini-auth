@@ -301,6 +301,21 @@ test("discovery falls back to the OIDC location when the RFC 8414 one redirects"
   assert.equal((await client.discover()).token_endpoint, "https://as.test/token");
 });
 
+test("discovery releases the body of a candidate it skips", async () => {
+  const missing = new Response("not here", { status: 404 });
+  const client = new OAuth2Client({
+    issuer: "https://as.test",
+    clientId: "c",
+    fetch: async (input) =>
+      String(input) === "https://as.test/.well-known/openid-configuration"
+        ? Response.json({ issuer: "https://as.test" })
+        : missing,
+  });
+
+  await client.discover();
+  assert.equal(missing.bodyUsed, true);
+});
+
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 test("refresh rejects an id_token from a different issuer", async () => {
