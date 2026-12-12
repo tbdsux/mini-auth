@@ -4,6 +4,12 @@ Zero-dependency single-use, expiring login tokens for magic links and email code
 
 The library stores nothing. It gives you a row for [Better Auth's `verification` table](https://www.better-auth.com/docs/concepts/database) (`id`, `identifier`, `value`, `expiresAt`, `createdAt`, `updatedAt`) to insert as is, with Drizzle or Prisma. The row holds only the **hash** of the token or code, never the secret itself. **Delete the row when it is used**: that delete is what makes a token single-use. `verifyToken` and `verifyCode` only check the hash and the expiry, so a row you keep can be verified again.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-magic-link
+```
+
 The examples below use Drizzle and Better Auth's schema:
 
 ```ts

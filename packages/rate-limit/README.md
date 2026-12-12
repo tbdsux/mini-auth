@@ -4,6 +4,12 @@ Zero-dependency rate limiting for Node 24+ and edge runtimes: count calls per ke
 
 Opinions: a fixed window, counted from a key's first call. Every call counts, blocked ones included, and blocking never pushes back the end of the window, so a client that keeps retrying is let back in on time. No sliding window, no headers helper: answer `429` with `Retry-After` yourself.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-rate-limit
+```
+
 ## Usage
 
 Throttle sign-in by account. Count the attempt **before** checking the password, so a blocked attacker learns nothing even from the right one, and reset the count once the user is in:

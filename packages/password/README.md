@@ -8,6 +8,12 @@ Zero-dependency password hashing for Node 24+ and edge runtimes, with PBKDF2 or 
 
 The library stores nothing. You keep the string it returns, for example in the `password` column of [Better Auth](https://www.better-auth.com)'s `account` table.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-password
+```
+
 ## Usage
 
 ### Sign up

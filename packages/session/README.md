@@ -4,6 +4,12 @@ Zero-dependency stateless encrypted session cookies for Node 24+ and edge runtim
 
 The session data lives in the cookie itself, encrypted and authenticated with AES-256-GCM, so there is no session store. When you need to revoke sessions one by one, [database sessions](#database-sessions) keep them in Better Auth's `session` table instead. Opinions: tokens always expire, secrets rotate without logging anyone out, and `unseal` returns `null` (never throws) for anything it cannot trust.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-session
+```
+
 ## Usage
 
 `createSession` reads and writes the session cookie on web-standard requests, so it works the same in every framework:

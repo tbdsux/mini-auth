@@ -10,6 +10,12 @@ A key looks like `sk_live_4fNq…e8Kq0zT1R2`:
 
 The library stores nothing. It builds rows for [Better Auth](https://www.better-auth.com)'s `apikey` table (its API key plugin's schema) that you insert with Drizzle, Prisma or plain SQL. A row holds the key's **hash**, never the key itself, so show the key to the user **once**, when it is created.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-api-key
+```
+
 ## Usage
 
 The examples use Drizzle and an `apikey` table with Better Auth's columns: `id`, `configId` (default `"default"`), `name`, `start`, `referenceId` (the owner), `prefix`, `key` (the hash), `enabled` (default `true`), `expiresAt`, `createdAt`, `updatedAt`, and rate-limit and refill columns with database defaults.

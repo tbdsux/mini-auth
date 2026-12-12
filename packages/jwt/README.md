@@ -6,6 +6,12 @@ Opinions: `verify` needs an explicit `algorithms` allow-list (a token's header n
 
 Algorithms: HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA (Ed25519; `Ed25519` is accepted as an alias).
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-jwt
+```
+
 ## Sign
 
 ```ts

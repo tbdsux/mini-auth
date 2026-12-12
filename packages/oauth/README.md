@@ -4,6 +4,12 @@ Opinionated, zero-dependency OAuth2 client for Node 24+ and edge runtimes. Built
 
 Opinions: PKCE (S256) and `state` are always on, endpoints come from discovery, requests need https (plain `http:` only on localhost) and never follow redirects, and protocol failures (server errors, a bad `state` or `iss`, an invalid id_token) are an `OAuth2Error` with a `code`. Setup and discovery problems, such as a missing endpoint or a non-https URL, throw a plain `Error`.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-oauth
+```
+
 ## Runtimes
 
 The same build runs on Node 24+, Deno, Bun and edge runtimes such as Cloudflare Workers and Vercel Edge: the library uses only web-standard APIs, and the build is platform-neutral ES2022. Every `pnpm check` signs in through Google inside workerd (Cloudflare's runtime); Deno and Bun were smoke-tested once.

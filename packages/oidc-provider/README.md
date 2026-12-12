@@ -6,6 +6,12 @@ You bring the storage and the login page; the library handles the protocol.
 
 Opinions: authorization code flow for users (plus client credentials for machine-to-machine and the device flow for CLIs and TVs), PKCE (S256) required for every client, `redirect_uri` must match a registered one exactly, auth codes are single-use and live 60 seconds, refresh tokens rotate on every use, and tokens and codes are stored only as SHA-256 hashes.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-oidc-provider
+```
+
 ## Setup
 
 ```ts

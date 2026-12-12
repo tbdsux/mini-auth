@@ -6,6 +6,12 @@ Opinions: user verification is required by default, attestation is opt-in (the o
 
 The library stores nothing. It builds rows for [Better Auth](https://www.better-auth.com)'s `passkey` table (its passkey plugin's schema) that you insert with Drizzle, Prisma or plain SQL. The examples use Drizzle and a `passkey` table with Better Auth's columns: `id`, `name`, `publicKey`, `userId`, `credentialID`, `counter`, `deviceType`, `backedUp`, `transports`, `createdAt` and `aaguid`. Only the layout is Better Auth's: `publicKey` holds this library's base64url COSE key.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-passkey
+```
+
 ## Register a passkey
 
 ```ts

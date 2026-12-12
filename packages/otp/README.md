@@ -4,6 +4,12 @@ Zero-dependency one-time passwords for Node 24+ and edge runtimes: HOTP (RFC 422
 
 The library stores nothing. Its values fit [Better Auth](https://www.better-auth.com)'s `twoFactor` table (its two-factor plugin's schema), which you write with Drizzle, Prisma or plain SQL.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-otp
+```
+
 ## Two-factor setup
 
 The examples use Drizzle and Better Auth's tables: `twoFactor`, with `id`, `secret`, `backupCodes`, `userId`, `verified`, `failedVerificationCount` and `lockedUntil`, and `user.twoFactorEnabled`. Add one integer column to `twoFactor`, `lastStep` (Better Auth allows additional fields): it holds the last step `verifyTotp` accepted, so a used code is refused.

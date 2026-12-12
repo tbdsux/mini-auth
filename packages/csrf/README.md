@@ -2,6 +2,12 @@
 
 Zero-dependency CSRF protection for Node 24+ and edge runtimes. It reads the `Sec-Fetch-Site` and `Origin` headers that browsers attach to every request, so there are no tokens, cookies or hidden form fields to manage. The rules are the ones Go 1.25 ships as `net/http.CrossOriginProtection`.
 
+## Install
+
+```sh
+npm install @tbdhdev/auth-csrf
+```
+
 ## Usage
 
 Call `verifyOrigin` before any handler that changes state, and answer `false` with 403:
