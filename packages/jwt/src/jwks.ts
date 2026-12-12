@@ -28,6 +28,9 @@ export function createRemoteJwks(url: string | URL, options: RemoteJwksOptions =
     const res = await fetchFn(url, { headers: { accept: "application/json" }, redirect: "manual" });
 
     // Browsers and Deno hide a manual redirect as an opaque response with status 0.
+    // Free the connection: an unread body keeps it open in Node and Workers.
+    if (!res.ok) await res.body?.cancel();
+
     if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
       throw new Error(`${String(url)} redirected; a JWKS endpoint must not redirect`);
     }
