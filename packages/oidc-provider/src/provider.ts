@@ -569,8 +569,19 @@ export class OidcProvider {
           : oauthError("invalid_grant", "The refresh token is bound to another DPoP key");
       }
 
-      // An absent or empty scope keeps the original grant.
-      return this.#issueTokens({ ...grant, jkt: refreshJkt }, requested.length ? requested : grant.scopes, dpop.jkt);
+      try {
+        // An absent or empty scope keeps the original grant.
+        return await this.#issueTokens(
+          { ...grant, jkt: refreshJkt },
+          requested.length ? requested : grant.scopes,
+          dpop.jkt,
+        );
+      } catch (error) {
+        // The token was already taken; put it back so a failing `claims` hook or store does not log the user out.
+        await this.options.store.saveRefreshToken(id, grant);
+
+        throw error;
+      }
     }
 
     if (grantType === "client_credentials") {
@@ -787,19 +798,9 @@ export class OidcProvider {
     const { clientId, sub, authTime } = grant;
     const access = await this.#accessToken(sub, clientId, scopes.join(" "), now, jkt);
     const refreshToken = randomToken();
-
-    // The new refresh token keeps the full original grant, even when this access token is narrower.
-    await store.saveRefreshToken(await hash(refreshToken), {
-      clientId,
-      sub,
-      scopes: grant.scopes,
-      authTime,
-      expiresAt: now + refreshTokenTtl,
-      jkt: grant.jkt,
-    });
-
     const body: Record<string, unknown> = { ...access, refresh_token: refreshToken };
 
+    // Before the refresh token is saved: if the `claims` hook throws, no token is left behind that nobody received.
     if (scopes.includes("openid")) {
       const claims = (await this.options.claims?.(sub, scopes)) ?? {};
 
@@ -814,6 +815,16 @@ export class OidcProvider {
         nonce,
       });
     }
+
+    // The new refresh token keeps the full original grant, even when this access token is narrower.
+    await store.saveRefreshToken(await hash(refreshToken), {
+      clientId,
+      sub,
+      scopes: grant.scopes,
+      authTime,
+      expiresAt: now + refreshTokenTtl,
+      jkt: grant.jkt,
+    });
 
     return Response.json(body, { headers: { "cache-control": "no-store" } });
   }

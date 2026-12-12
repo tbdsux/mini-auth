@@ -296,6 +296,23 @@ test("token errors follow RFC 6749 §5.2", async () => {
   assert.equal((await refreshed.json()).scope, "openid");
 });
 
+test("a refresh that fails while issuing keeps the refresh token usable", async () => {
+  const { provider, fetch, client } = setup([await generateKey("ES256", "k1")]);
+  const web = client("web", "s3cret:+&");
+  const tokens = await signIn(fetch, web);
+  const { claims } = provider.options;
+
+  provider.options.claims = () => {
+    throw new Error("database down");
+  };
+
+  await assert.rejects(web.refresh(tokens), /database down/);
+
+  provider.options.claims = claims;
+
+  assert.ok((await web.refresh(tokens)).accessToken);
+});
+
 test("userinfo rejects missing, forged and non-openid tokens", async () => {
   const { fetch } = setup([await generateKey("ES256", "k1")]);
   const other = setup([await generateKey("ES256", "k1")]);
