@@ -20,6 +20,8 @@ if (await verify(password, stored)) {
 }
 ```
 
+With Better Auth's schema, the hash goes in the user's `account` row for email and password sign-in: `{ id, userId, providerId: "credential", accountId: userId, password: stored, createdAt, updatedAt }`. Better Auth's own hashes there are scrypt, which this library can't verify: a user moving over from Better Auth needs a password reset, or a scrypt check in your sign-in that rehashes with `hash` on success.
+
 ### `hash(password, options?)`
 
 Returns a self-describing string, `$pbkdf2-<sha256|sha512>$i=<iterations>$<salt>$<key>`, with a random 16-byte salt. Salt and key are unpadded base64, as in the PHC string format. The key is as long as the digest: 32 bytes for SHA-256 and 64 bytes for SHA-512.
