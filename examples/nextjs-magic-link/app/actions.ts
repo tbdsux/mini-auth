@@ -1,8 +1,16 @@
 "use server";
 
-import { buildLink, createCode, createToken, verifyCode, verifyToken } from "@tbdhdev/auth-magic-link";
+import {
+  buildLink,
+  codeLookup,
+  createCode,
+  createToken,
+  tokenIdentifier,
+  verifyCode,
+  verifyToken,
+} from "@tbdhdev/auth-magic-link";
 import { redirect } from "next/navigation";
-import { APP_URL, clearSession, logins, setSession } from "../lib/auth";
+import { APP_URL, clearSession, countAttempt, setSession, takeVerification, verifications } from "../lib/auth";
 
 const TTL = 10 * 60;
 const MAX_ATTEMPTS = 5;
@@ -14,52 +22,50 @@ export async function sendLogin(form: FormData) {
 
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) redirect("/?error=email");
 
-  // One record holds both a link token and a typed code; using either deletes it.
-  const { token, tokenHash, expiresAt } = await createToken({ ttl: TTL });
-  const { code, codeHash } = await createCode({ ttl: TTL });
-  const id = crypto.randomUUID();
+  // One email holds a link and a code: two rows, each usable once.
+  const { token, verification: tokenRow } = await createToken({ ttl: TTL, value: email });
+  const { code, verification: codeRow } = await createCode({ ttl: TTL, key: email });
 
-  logins.set(id, { email, tokenHash, codeHash, expiresAt, attempts: 0 });
+  verifications.set(tokenRow.identifier, tokenRow);
+  verifications.set(codeRow.identifier, codeRow);
 
-  const link = buildLink(new URL("/verify", APP_URL), token, { id });
+  const link = buildLink(new URL("/verify", APP_URL), token);
 
   // shortcut: prints the email to the server console; send it with your email provider.
   console.log(`\nEmail to ${email}:\n  Sign in: ${link}\n  Or enter the code ${code}\n`);
-  redirect(`/?sent=${id}`);
+  redirect(`/?sent=${encodeURIComponent(email)}`);
 }
 
 export async function signInWithCode(form: FormData) {
-  const id = String(form.get("id"));
-  const login = logins.get(id);
+  const email = String(form.get("email"));
+  const code = String(form.get("code") ?? "").trim();
 
-  if (!login || login.attempts >= MAX_ATTEMPTS) redirect("/?error=expired");
+  // Count the attempt before checking, so guesses are limited even when they race. It counts per email, so a new code
+  // doesn't reset it.
+  if (!countAttempt(`login-code:${email}`, MAX_ATTEMPTS, TTL)) redirect("/?error=attempts");
 
-  // Count the attempt before checking, so guesses are limited even when they race.
-  login.attempts++;
+  const { identifier, value } = await codeLookup(email, code);
+  // Taking the row is what makes the code single-use: a request that lost a race to it gets nothing.
+  const row = takeVerification(identifier, value);
 
-  if (!(await verifyCode(String(form.get("code") ?? "").trim(), login))) redirect(`/?sent=${id}&error=code`);
+  if (!row || !(await verifyCode(code, row))) redirect(`/?sent=${encodeURIComponent(email)}&error=code`);
 
-  await finish(id, login.email);
+  await setSession({ email });
+  redirect("/");
 }
 
 export async function signInWithLink(form: FormData) {
-  const id = String(form.get("id"));
-  const login = logins.get(id);
+  const token = String(form.get("token"));
+  // Taking the row is what makes the link single-use: a request that lost a race to it gets nothing.
+  const row = takeVerification(await tokenIdentifier(token));
 
-  if (!login || !(await verifyToken(String(form.get("token")), login))) redirect("/?error=expired");
+  if (!row || !(await verifyToken(token, row))) redirect("/?error=expired");
 
-  await finish(id, login.email);
+  await setSession({ email: row.value });
+  redirect("/");
 }
 
 export async function signOut() {
   await clearSession();
-  redirect("/");
-}
-
-async function finish(id: string, email: string) {
-  // Deleting is what makes the link and code single-use: a request that lost a race to it stops here.
-  if (!logins.delete(id)) redirect("/?error=expired");
-
-  await setSession({ email });
   redirect("/");
 }

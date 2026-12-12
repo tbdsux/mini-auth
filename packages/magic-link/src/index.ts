@@ -1,39 +1,68 @@
 import { base64UrlEncode, randomToken, sha256, timingSafeEqual } from "@tbdhdev/auth-core";
 
+/** A row of Better Auth's `verification` table. */
+export interface Verification {
+  id: string;
+  identifier: string;
+  value: string;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface Token {
   /** Send this to the user (in a link); never store it. */
   token: string;
-  /** SHA-256 of the token, base64url. Store this. */
-  tokenHash: string;
-  expiresAt: Date;
+  /** Insert this. `identifier` is `magic-link:` and the token's SHA-256, base64url; `value` is what you passed. */
+  verification: Verification;
 }
 
 export interface Code {
   /** Send this to the user (in an email); never store it. */
   code: string;
-  /** SHA-256 of the code, base64url. Store this. */
-  codeHash: string;
-  expiresAt: Date;
+  /** Insert this. `identifier` is `login-code:` and the key; `value` is the code's SHA-256, base64url. */
+  verification: Verification;
 }
 
+/**
+ * When a row expires, as `verifyToken` and `verifyCode` take it: a `Date`, an ISO string or milliseconds since the
+ * epoch, so a row from a JSON store works as it is.
+ */
+export type ExpiresAt = Date | string | number;
+
 export interface VerifyOptions {
-  expiresAt: Date;
   /** Defaults to the current time. */
   now?: Date;
 }
 
-/** Creates a random login token (32 bytes, base64url) that expires after `ttl` seconds. */
-export async function createToken({ ttl }: { ttl: number }): Promise<Token> {
-  const expiresAt = expiry(ttl);
+/**
+ * Creates a random login token (32 bytes, base64url) and its verification row, which expires after `ttl` seconds.
+ * `value` is what the link proves, such as the email.
+ */
+export async function createToken({ ttl, value }: { ttl: number; value: string }): Promise<Token> {
   const token = randomToken();
 
-  return { token, tokenHash: await hashOf(token), expiresAt };
+  return { token, verification: row(await tokenIdentifier(token), value, ttl) };
 }
 
-/** Creates a random numeric code (6 digits by default) that expires after `ttl` seconds. */
-export async function createCode({ ttl, digits = 6 }: { ttl: number; digits?: number }): Promise<Code> {
-  const expiresAt = expiry(ttl);
+/** The `identifier` of `token`'s verification row: find or delete the row by it. */
+export async function tokenIdentifier(token: string): Promise<string> {
+  return `magic-link:${await hashOf(token)}`;
+}
 
+/**
+ * Creates a random numeric code (6 digits by default) and its verification row, which expires after `ttl` seconds.
+ * `key` is who the code is for, such as the email.
+ */
+export async function createCode({
+  ttl,
+  key,
+  digits = 6,
+}: {
+  ttl: number;
+  key: string;
+  digits?: number;
+}): Promise<Code> {
   if (!Number.isInteger(digits) || digits < 4 || digits > 12) throw new Error("digits must be an integer from 4 to 12");
 
   let code = "";
@@ -45,17 +74,30 @@ export async function createCode({ ttl, digits = 6 }: { ttl: number; digits?: nu
     }
   }
 
-  return { code, codeHash: await hashOf(code), expiresAt };
+  return { code, verification: row(`login-code:${key}`, await hashOf(code), ttl) };
 }
 
-/** True when `token` matches the stored hash and has not expired. Delete the stored record on success. */
-export function verifyToken(token: string, options: VerifyOptions & { tokenHash: string }): Promise<boolean> {
-  return verify(token, options.tokenHash, options);
+/** The `identifier` and `value` of the row `createCode` made for `key` and `code`: delete the row where both match. */
+export async function codeLookup(key: string, code: string): Promise<{ identifier: string; value: string }> {
+  return { identifier: `login-code:${key}`, value: await hashOf(code) };
 }
 
-/** True when `code` matches the stored hash and has not expired. Delete the stored record on success. */
-export function verifyCode(code: string, options: VerifyOptions & { codeHash: string }): Promise<boolean> {
-  return verify(code, options.codeHash, options);
+/** True when `token` matches the row's `identifier` and the row has not expired. Delete the row on use. */
+export async function verifyToken(
+  token: string,
+  verification: Pick<Verification, "identifier"> & { expiresAt: ExpiresAt },
+  options?: VerifyOptions,
+): Promise<boolean> {
+  return verify(await tokenIdentifier(token), verification.identifier, verification.expiresAt, options);
+}
+
+/** True when `code` matches the row's `value` and the row has not expired. Delete the row on use. */
+export async function verifyCode(
+  code: string,
+  verification: Pick<Verification, "value"> & { expiresAt: ExpiresAt },
+  options?: VerifyOptions,
+): Promise<boolean> {
+  return verify(await hashOf(code), verification.value, verification.expiresAt, options);
 }
 
 /** Adds `token` (and any extra `params`) to the query of `baseUrl`. */
@@ -69,19 +111,31 @@ export function buildLink(baseUrl: string | URL, token: string, params?: Record<
   return url.toString();
 }
 
-async function verify(value: string, hash: string, { expiresAt, now = new Date() }: VerifyOptions): Promise<boolean> {
-  const candidate = await hashOf(value);
-
+function verify(
+  candidate: string,
+  stored: string,
+  expiresAt: ExpiresAt,
+  { now = new Date() }: VerifyOptions = {},
+): boolean {
   // Written as "not before" so an invalid Date (NaN) counts as expired.
-  if (!(now.getTime() < expiresAt.getTime())) return false;
+  if (!(now.getTime() < new Date(expiresAt).getTime())) return false;
 
-  return timingSafeEqual(candidate, hash);
+  return timingSafeEqual(candidate, stored);
 }
 
-function expiry(ttl: number): Date {
+function row(identifier: string, value: string, ttl: number): Verification {
   if (!(ttl > 0) || !Number.isFinite(ttl)) throw new Error("ttl must be a positive number of seconds");
 
-  return new Date(Date.now() + ttl * 1000);
+  const now = Date.now();
+
+  return {
+    id: crypto.randomUUID(),
+    identifier,
+    value,
+    expiresAt: new Date(now + ttl * 1000),
+    createdAt: new Date(now),
+    updatedAt: new Date(now),
+  };
 }
 
 async function hashOf(secret: string): Promise<string> {

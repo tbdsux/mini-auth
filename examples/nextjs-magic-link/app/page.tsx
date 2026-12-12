@@ -3,8 +3,9 @@ import { sendLogin, signInWithCode, signOut } from "./actions";
 
 const errors: Record<string, string> = {
   email: "Enter a valid email.",
-  code: "Wrong code.",
-  expired: "That link or code expired, was used, or had too many attempts. Request a new one.",
+  code: "Wrong or expired code.",
+  attempts: "Too many attempts. Wait 10 minutes, then try again.",
+  expired: "That link expired or was used. Request a new one.",
 };
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ sent?: string; error?: string }> }) {
@@ -25,7 +26,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       {sent ? (
         <form action={signInWithCode}>
           <p>Check the server console for your sign-in link, or type the code from it.</p>
-          <input type="hidden" name="id" value={sent} />
+          <input type="hidden" name="email" value={sent} />
           <label>
             Code <input name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus />
           </label>{" "}
