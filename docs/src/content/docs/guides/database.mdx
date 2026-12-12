@@ -1,0 +1,879 @@
+---
+title: Database schema
+description: Better Auth's schema for the packages that need storage, in Drizzle, Prisma and SQL.
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+The libraries never touch your database, but what they hand you are rows of [Better Auth](https://www.better-auth.com/)'s schema (1.7): the core `user`, `session`, `account` and `verification` tables, and the `twoFactor`, `passkey`, `apikey` and `rateLimit` tables of its plugins. You insert them with your own ORM or SQL. This page is that schema for PostgreSQL, as a Drizzle schema, a Prisma schema and plain SQL. Take the tables for the packages you use. The layout is a recommendation, not a requirement: see [Using your own schema](#using-your-own-schema).
+
+| Package                                        | Table                                      | The row comes from                                 |
+| ---------------------------------------------- | ------------------------------------------ | -------------------------------------------------- |
+| [password](../../packages/password/)           | `account`, with `providerId: "credential"` | `hash()`, in its `password` column                 |
+| [oauth](../../packages/oauth/)                 | `account`                                  | `toAccount()`                                      |
+| [session](../../packages/session/)             | `session`                                  | `createDatabaseSession().create()`                 |
+| [magic-link](../../packages/magic-link/)       | `verification`                             | `createToken()`, `createCode()`                    |
+| [otp](../../packages/otp/)                     | `twoFactor`, and `user.twoFactorEnabled`   | `hashRecoveryCodes()`, in its `backupCodes` column |
+| [passkey](../../packages/passkey/)             | `passkey`                                  | `verifyRegistration()`                             |
+| [api-key](../../packages/api-key/)             | `apikey`                                   | `generateApiKey()`                                 |
+| [rate-limit](../../packages/rate-limit/)       | `rateLimit`                                | your `RateLimitStore` ([below](#stores))           |
+| [oidc-provider](../../packages/oidc-provider/) | its own `oidc_*` tables                    | your `ProviderStore` ([below](#stores))            |
+| sealed `session` cookies, `jwt`, `csrf`        | none                                       |                                                    |
+
+Each row a library builds has its own `id` (`crypto.randomUUID()`, as Better Auth uses text ids) and its timestamps. You add what only your app knows: `userId` (`referenceId` for API keys) and a `name` where the table has one. Each package's page shows its queries; the stores the libraries leave to you are [below](#stores).
+
+**Only the layout is Better Auth's.** The values are these libraries': PBKDF2 password hashes, tokens and codes stored only as SHA-256 hashes, base64url passkey keys. Better Auth can't read rows these libraries write, and they can't read its rows. API key hashes are the exception: both use unpadded base64url SHA-256.
+
+Where this schema differs from Better Auth's on purpose:
+
+- `two_factor.last_step`: one extra column, the last time step `verifyTotp` accepted, which stops a code being used twice. Better Auth allows extra columns.
+- A unique index on `account (provider_id, account_id)`, so one provider account can't be linked twice. Better Auth only indexes `user_id`.
+- The `oidc_*` tables belong to `@tbdhdev/auth-oidc-provider`; Better Auth's OAuth provider plugin is a different design.
+- Column names are snake_case, as Better Auth's Drizzle generator writes them. Its Kysely migrations and Prisma generator keep camelCase column names instead; the field names in code are the same either way.
+
+## Schema
+
+<Tabs syncKey="orm">
+<TabItem label="Drizzle">
+
+```ts
+// schema.ts
+import type {
+  AuthorizationCode,
+  ClientAuthMethod,
+  DeviceCode,
+  Grant,
+  PushedRequest,
+} from "@tbdhdev/auth-oidc-provider";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at").defaultNow().notNull();
+const updatedAt = () =>
+  timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull();
+const userId = () =>
+  text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" });
+
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(), // store it lowercased
+  emailVerified: boolean("email_verified").default(false).notNull(),
+  image: text("image"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  twoFactorEnabled: boolean("two_factor_enabled").default(false),
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at").notNull(),
+    token: text("token").notNull().unique(), // SHA-256 of the cookie's token
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: userId(),
+  },
+  (t) => [index("session_user_id_idx").on(t.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(), // the provider's user id; the user's id for "credential"
+    providerId: text("provider_id").notNull(), // e.g. "github", or "credential" for a password
+    userId: userId(),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+    scope: text("scope"),
+    password: text("password"), // password: hash()
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("account_user_id_idx").on(t.userId),
+    uniqueIndex("account_provider_id_account_id_uidx").on(t.providerId, t.accountId),
+  ],
+);
+
+export const verification = pgTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+export const twoFactor = pgTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(), // encrypted by you
+    backupCodes: text("backup_codes").notNull(), // otp: hashRecoveryCodes()
+    userId: userId(),
+    verified: boolean("verified").default(true),
+    failedVerificationCount: integer("failed_verification_count").default(0),
+    lockedUntil: timestamp("locked_until"),
+    lastStep: integer("last_step"), // not in Better Auth: the last step verifyTotp accepted
+  },
+  (t) => [index("two_factor_secret_idx").on(t.secret), index("two_factor_user_id_idx").on(t.userId)],
+);
+
+export const passkey = pgTable(
+  "passkey",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: userId(),
+    credentialID: text("credential_id").notNull(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: boolean("backed_up").notNull(),
+    transports: text("transports"),
+    createdAt: timestamp("created_at"),
+    aaguid: text("aaguid"),
+  },
+  (t) => [index("passkey_user_id_idx").on(t.userId), index("passkey_credential_id_idx").on(t.credentialID)],
+);
+
+export const apikey = pgTable(
+  "apikey",
+  {
+    id: text("id").primaryKey(),
+    configId: text("config_id").default("default").notNull(),
+    name: text("name"),
+    start: text("start"),
+    referenceId: text("reference_id").notNull(), // the owner, e.g. a user's id
+    prefix: text("prefix"),
+    key: text("key").notNull(), // api-key: hashApiKey()
+    refillInterval: integer("refill_interval"),
+    refillAmount: integer("refill_amount"),
+    lastRefillAt: timestamp("last_refill_at"),
+    enabled: boolean("enabled").default(true),
+    rateLimitEnabled: boolean("rate_limit_enabled").default(true),
+    rateLimitTimeWindow: integer("rate_limit_time_window").default(86_400_000),
+    rateLimitMax: integer("rate_limit_max").default(10),
+    requestCount: integer("request_count").default(0),
+    remaining: integer("remaining"),
+    lastRequest: timestamp("last_request"),
+    expiresAt: timestamp("expires_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    permissions: text("permissions"),
+    metadata: text("metadata"),
+  },
+  (t) => [
+    index("apikey_config_id_idx").on(t.configId),
+    index("apikey_reference_id_idx").on(t.referenceId),
+    index("apikey_key_idx").on(t.key),
+  ],
+);
+
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(), // milliseconds: when the window started
+});
+
+// @tbdhdev/auth-oidc-provider. Records are looked up only by id (a SHA-256 hash) and handed back whole, so each is
+// one JSON document: a column would turn an unset `jkt` into null, which the provider reads as a DPoP binding.
+export const oidcClient = pgTable("oidc_client", {
+  clientId: text("client_id").primaryKey(),
+  clientSecret: text("client_secret"), // null for public clients
+  redirectUris: text("redirect_uris")
+    .array()
+    .default(sql`'{}'`)
+    .notNull(),
+  tokenEndpointAuthMethod: text("token_endpoint_auth_method").$type<ClientAuthMethod>(),
+  clientCredentialsScopes: text("client_credentials_scopes")
+    .array()
+    .default(sql`'{}'`)
+    .notNull(), // empty: none
+  deviceAuthorization: boolean("device_authorization").default(false).notNull(),
+  postLogoutRedirectUris: text("post_logout_redirect_uris")
+    .array()
+    .default(sql`'{}'`)
+    .notNull(),
+});
+
+const seconds = (name: string) => bigint(name, { mode: "number" }).notNull();
+
+export const oidcCode = pgTable("oidc_code", {
+  id: text("id").primaryKey(),
+  data: jsonb("data").$type<AuthorizationCode>().notNull(),
+  expiresAt: seconds("expires_at"),
+});
+
+export const oidcRefreshToken = pgTable(
+  "oidc_refresh_token",
+  {
+    id: text("id").primaryKey(),
+    sub: text("sub")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    data: jsonb("data").$type<Grant>().notNull(),
+    expiresAt: seconds("expires_at"),
+  },
+  (t) => [index("oidc_refresh_token_sub_idx").on(t.sub)],
+);
+
+export const oidcDeviceCode = pgTable("oidc_device_code", {
+  id: text("id").primaryKey(),
+  data: jsonb("data").$type<DeviceCode>().notNull(),
+  expiresAt: seconds("expires_at"),
+});
+
+export const oidcPushedRequest = pgTable("oidc_pushed_request", {
+  id: text("id").primaryKey(),
+  data: jsonb("data").$type<PushedRequest>().notNull(),
+  expiresAt: seconds("expires_at"),
+});
+```
+
+</TabItem>
+<TabItem label="Prisma">
+
+```prisma
+// schema.prisma
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                String             @id
+  name              String
+  email             String             @unique // store it lowercased
+  emailVerified     Boolean            @default(false) @map("email_verified")
+  image             String?
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at")
+  twoFactorEnabled  Boolean?           @default(false) @map("two_factor_enabled")
+  sessions          Session[]
+  accounts          Account[]
+  twoFactors        TwoFactor[]
+  passkeys          Passkey[]
+  oidcRefreshTokens OidcRefreshToken[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime @map("expires_at")
+  token     String   @unique // SHA-256 of the cookie's token
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id") // the provider's user id; the user's id for "credential"
+  providerId            String    @map("provider_id") // e.g. "github", or "credential" for a password
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String? // password: hash()
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model TwoFactor {
+  id                      String    @id
+  secret                  String // encrypted by you
+  backupCodes             String    @map("backup_codes") // otp: hashRecoveryCodes()
+  userId                  String    @map("user_id")
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until")
+  lastStep                Int?      @map("last_step") // not in Better Auth: the last step verifyTotp accepted
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([secret])
+  @@index([userId])
+  @@map("two_factor")
+}
+
+model Passkey {
+  id           String    @id
+  name         String?
+  publicKey    String    @map("public_key")
+  userId       String    @map("user_id")
+  credentialID String    @map("credential_id")
+  counter      Int
+  deviceType   String    @map("device_type")
+  backedUp     Boolean   @map("backed_up")
+  transports   String?
+  createdAt    DateTime? @map("created_at")
+  aaguid       String?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([credentialID])
+  @@map("passkey")
+}
+
+model Apikey {
+  id                  String    @id
+  configId            String    @default("default") @map("config_id")
+  name                String?
+  start               String?
+  referenceId         String    @map("reference_id") // the owner, e.g. a user's id
+  prefix              String?
+  key                 String // api-key: hashApiKey()
+  refillInterval      Int?      @map("refill_interval")
+  refillAmount        Int?      @map("refill_amount")
+  lastRefillAt        DateTime? @map("last_refill_at")
+  enabled             Boolean?  @default(true)
+  rateLimitEnabled    Boolean?  @default(true) @map("rate_limit_enabled")
+  rateLimitTimeWindow Int?      @default(86400000) @map("rate_limit_time_window")
+  rateLimitMax        Int?      @default(10) @map("rate_limit_max")
+  requestCount        Int?      @default(0) @map("request_count")
+  remaining           Int?
+  lastRequest         DateTime? @map("last_request")
+  expiresAt           DateTime? @map("expires_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at")
+  permissions         String?
+  metadata            String?
+
+  @@index([configId])
+  @@index([referenceId])
+  @@index([key])
+  @@map("apikey")
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request") // milliseconds: when the window started
+
+  @@map("rate_limit")
+}
+
+// @tbdhdev/auth-oidc-provider: records are one JSON document each (see the Drizzle tab).
+model OidcClient {
+  clientId                String   @id @map("client_id")
+  clientSecret            String?  @map("client_secret") // null for public clients
+  redirectUris            String[] @default([]) @map("redirect_uris")
+  tokenEndpointAuthMethod String?  @map("token_endpoint_auth_method")
+  clientCredentialsScopes String[] @default([]) @map("client_credentials_scopes") // empty: none
+  deviceAuthorization     Boolean  @default(false) @map("device_authorization")
+  postLogoutRedirectUris  String[] @default([]) @map("post_logout_redirect_uris")
+
+  @@map("oidc_client")
+}
+
+model OidcCode {
+  id        String @id
+  data      Json   @db.JsonB
+  expiresAt BigInt @map("expires_at")
+
+  @@map("oidc_code")
+}
+
+model OidcRefreshToken {
+  id        String @id
+  sub       String
+  data      Json   @db.JsonB
+  expiresAt BigInt @map("expires_at")
+  user      User   @relation(fields: [sub], references: [id], onDelete: Cascade)
+
+  @@index([sub])
+  @@map("oidc_refresh_token")
+}
+
+model OidcDeviceCode {
+  id        String @id
+  data      Json   @db.JsonB
+  expiresAt BigInt @map("expires_at")
+
+  @@map("oidc_device_code")
+}
+
+model OidcPushedRequest {
+  id        String @id
+  data      Json   @db.JsonB
+  expiresAt BigInt @map("expires_at")
+
+  @@map("oidc_pushed_request")
+}
+```
+
+Prisma reads `BigInt` columns as JavaScript `bigint`: wrap them in `Number()` before handing them to a library. It can't mark a list column `NOT NULL`, so the `oidc_client` lists allow `NULL`; otherwise it creates the same tables as the SQL tab.
+
+</TabItem>
+<TabItem label="SQL">
+
+```sql
+CREATE TABLE "user" (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL UNIQUE, -- store it lowercased
+  email_verified boolean NOT NULL DEFAULT false,
+  image text,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  two_factor_enabled boolean DEFAULT false
+);
+
+CREATE TABLE session (
+  id text PRIMARY KEY,
+  expires_at timestamp NOT NULL,
+  token text NOT NULL UNIQUE, -- SHA-256 of the cookie's token
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  ip_address text,
+  user_agent text,
+  user_id text NOT NULL REFERENCES "user" (id) ON DELETE CASCADE
+);
+CREATE INDEX session_user_id_idx ON session (user_id);
+
+CREATE TABLE account (
+  id text PRIMARY KEY,
+  account_id text NOT NULL, -- the provider's user id; the user's id for 'credential'
+  provider_id text NOT NULL, -- e.g. 'github', or 'credential' for a password
+  user_id text NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+  access_token text,
+  refresh_token text,
+  id_token text,
+  access_token_expires_at timestamp,
+  refresh_token_expires_at timestamp,
+  scope text,
+  password text, -- password: hash()
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX account_user_id_idx ON account (user_id);
+CREATE UNIQUE INDEX account_provider_id_account_id_uidx ON account (provider_id, account_id);
+
+CREATE TABLE verification (
+  id text PRIMARY KEY,
+  identifier text NOT NULL,
+  value text NOT NULL,
+  expires_at timestamp NOT NULL,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX verification_identifier_idx ON verification (identifier);
+
+CREATE TABLE two_factor (
+  id text PRIMARY KEY,
+  secret text NOT NULL, -- encrypted by you
+  backup_codes text NOT NULL, -- otp: hashRecoveryCodes()
+  user_id text NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+  verified boolean DEFAULT true,
+  failed_verification_count integer DEFAULT 0,
+  locked_until timestamp,
+  last_step integer -- not in Better Auth: the last step verifyTotp accepted
+);
+CREATE INDEX two_factor_secret_idx ON two_factor (secret);
+CREATE INDEX two_factor_user_id_idx ON two_factor (user_id);
+
+CREATE TABLE passkey (
+  id text PRIMARY KEY,
+  name text,
+  public_key text NOT NULL,
+  user_id text NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+  credential_id text NOT NULL,
+  counter integer NOT NULL,
+  device_type text NOT NULL,
+  backed_up boolean NOT NULL,
+  transports text,
+  created_at timestamp,
+  aaguid text
+);
+CREATE INDEX passkey_user_id_idx ON passkey (user_id);
+CREATE INDEX passkey_credential_id_idx ON passkey (credential_id);
+
+CREATE TABLE apikey (
+  id text PRIMARY KEY,
+  config_id text NOT NULL DEFAULT 'default',
+  name text,
+  start text,
+  reference_id text NOT NULL, -- the owner, e.g. a user's id
+  prefix text,
+  key text NOT NULL, -- api-key: hashApiKey()
+  refill_interval integer,
+  refill_amount integer,
+  last_refill_at timestamp,
+  enabled boolean DEFAULT true,
+  rate_limit_enabled boolean DEFAULT true,
+  rate_limit_time_window integer DEFAULT 86400000,
+  rate_limit_max integer DEFAULT 10,
+  request_count integer DEFAULT 0,
+  remaining integer,
+  last_request timestamp,
+  expires_at timestamp,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  permissions text,
+  metadata text
+);
+CREATE INDEX apikey_config_id_idx ON apikey (config_id);
+CREATE INDEX apikey_reference_id_idx ON apikey (reference_id);
+CREATE INDEX apikey_key_idx ON apikey (key);
+
+CREATE TABLE rate_limit (
+  id text PRIMARY KEY,
+  key text NOT NULL UNIQUE,
+  count integer NOT NULL,
+  last_request bigint NOT NULL -- milliseconds: when the window started
+);
+
+-- @tbdhdev/auth-oidc-provider: records are one JSON document each (see the Drizzle tab).
+CREATE TABLE oidc_client (
+  client_id text PRIMARY KEY,
+  client_secret text, -- null for public clients
+  redirect_uris text[] NOT NULL DEFAULT '{}',
+  token_endpoint_auth_method text,
+  client_credentials_scopes text[] NOT NULL DEFAULT '{}', -- empty: none
+  device_authorization boolean NOT NULL DEFAULT false,
+  post_logout_redirect_uris text[] NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE oidc_code (id text PRIMARY KEY, data jsonb NOT NULL, expires_at bigint NOT NULL);
+
+CREATE TABLE oidc_refresh_token (
+  id text PRIMARY KEY,
+  sub text NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+  data jsonb NOT NULL,
+  expires_at bigint NOT NULL
+);
+CREATE INDEX oidc_refresh_token_sub_idx ON oidc_refresh_token (sub);
+
+CREATE TABLE oidc_device_code (id text PRIMARY KEY, data jsonb NOT NULL, expires_at bigint NOT NULL);
+
+CREATE TABLE oidc_pushed_request (id text PRIMARY KEY, data jsonb NOT NULL, expires_at bigint NOT NULL);
+```
+
+`user` is a reserved word in PostgreSQL: quote it in SQL. Drizzle and Prisma do that for you.
+
+</TabItem>
+</Tabs>
+
+For SQLite or MySQL, keep the tables and swap the types the way Better Auth's generator does: `text` (or `json`) for `jsonb` and the `text[]` lists, and `integer` milliseconds (SQLite) or `timestamp(3)` (MySQL) for `timestamp`.
+
+## Stores
+
+Two libraries take a store object instead of returning rows: `@tbdhdev/auth-rate-limit` keeps counts in `rate_limit`, and `@tbdhdev/auth-oidc-provider` keeps clients, codes and tokens in its `oidc_*` tables. Both need atomic writes, or racing requests get through twice: the rate limit counts with one upsert, and codes, refresh tokens and device codes are taken with `DELETE ... RETURNING`, which reads and deletes in one statement.
+
+<Tabs syncKey="orm">
+<TabItem label="Drizzle">
+
+```ts
+// stores.ts: `db` is your Drizzle database.
+import type { ProviderStore } from "@tbdhdev/auth-oidc-provider";
+import type { RateLimitStore } from "@tbdhdev/auth-rate-limit";
+import { eq, sql } from "drizzle-orm";
+import { db } from "./db.ts";
+import { oidcClient, oidcCode, oidcDeviceCode, oidcPushedRequest, oidcRefreshToken, rateLimit } from "./schema.ts";
+
+export const rateLimitStore: RateLimitStore = {
+  async increment(key, now, window) {
+    const expired = sql`${rateLimit.lastRequest} <= ${now - window}`;
+
+    const [row] = await db
+      .insert(rateLimit)
+      .values({ id: crypto.randomUUID(), key, count: 1, lastRequest: now })
+      .onConflictDoUpdate({
+        target: rateLimit.key,
+        set: {
+          count: sql`CASE WHEN ${expired} THEN 1 ELSE ${rateLimit.count} + 1 END`,
+          lastRequest: sql`CASE WHEN ${expired} THEN excluded.last_request ELSE ${rateLimit.lastRequest} END`,
+        },
+      })
+      .returning({ count: rateLimit.count, lastRequest: rateLimit.lastRequest });
+
+    return row!;
+  },
+  async delete(key) {
+    await db.delete(rateLimit).where(eq(rateLimit.key, key));
+  },
+};
+
+export const providerStore: ProviderStore = {
+  async getClient(clientId) {
+    const [client] = await db.select().from(oidcClient).where(eq(oidcClient.clientId, clientId));
+
+    if (!client) return undefined;
+
+    // The provider tells an unset field from a value: hand it undefined, not null or [].
+    return {
+      clientId: client.clientId,
+      clientSecret: client.clientSecret ?? undefined,
+      redirectUris: client.redirectUris,
+      tokenEndpointAuthMethod: client.tokenEndpointAuthMethod ?? undefined,
+      clientCredentialsScopes: client.clientCredentialsScopes.length ? client.clientCredentialsScopes : undefined,
+      deviceAuthorization: client.deviceAuthorization,
+      postLogoutRedirectUris: client.postLogoutRedirectUris,
+    };
+  },
+  async saveCode(id, code) {
+    await db.insert(oidcCode).values({ id, data: code, expiresAt: code.expiresAt });
+  },
+  async takeCode(id) {
+    const [row] = await db.delete(oidcCode).where(eq(oidcCode.id, id)).returning();
+
+    return row?.data;
+  },
+  async saveRefreshToken(id, grant) {
+    await db.insert(oidcRefreshToken).values({ id, sub: grant.sub, data: grant, expiresAt: grant.expiresAt });
+  },
+  async takeRefreshToken(id) {
+    const [row] = await db.delete(oidcRefreshToken).where(eq(oidcRefreshToken.id, id)).returning();
+
+    return row?.data;
+  },
+  async saveDeviceCode(id, code) {
+    await db
+      .insert(oidcDeviceCode)
+      .values({ id, data: code, expiresAt: code.expiresAt })
+      .onConflictDoUpdate({ target: oidcDeviceCode.id, set: { data: code, expiresAt: code.expiresAt } });
+  },
+  async getDeviceCode(id) {
+    const [row] = await db.select().from(oidcDeviceCode).where(eq(oidcDeviceCode.id, id));
+
+    return row?.data;
+  },
+  async takeDeviceCode(id) {
+    const [row] = await db.delete(oidcDeviceCode).where(eq(oidcDeviceCode.id, id)).returning();
+
+    return row?.data;
+  },
+  async savePushedRequest(id, request) {
+    await db.insert(oidcPushedRequest).values({ id, data: request, expiresAt: request.expiresAt });
+  },
+  async getPushedRequest(id) {
+    const [row] = await db.select().from(oidcPushedRequest).where(eq(oidcPushedRequest.id, id));
+
+    return row?.data;
+  },
+};
+```
+
+</TabItem>
+<TabItem label="Prisma">
+
+```ts
+// stores.ts: `prisma` is your PrismaClient. Takes and the rate-limit upsert are raw SQL,
+// which Prisma's query API can't express as one atomic statement.
+import type {
+  AuthorizationCode,
+  ClientAuthMethod,
+  DeviceCode,
+  Grant,
+  ProviderStore,
+  PushedRequest,
+} from "@tbdhdev/auth-oidc-provider";
+import type { RateLimitStore } from "@tbdhdev/auth-rate-limit";
+import { prisma } from "./db.ts";
+
+export const rateLimitStore: RateLimitStore = {
+  async increment(key, now, window) {
+    const [row] = await prisma.$queryRaw<{ count: number; last_request: bigint }[]>`
+      INSERT INTO rate_limit (id, key, count, last_request) VALUES (${crypto.randomUUID()}, ${key}, 1, ${now})
+      ON CONFLICT (key) DO UPDATE SET
+        count = CASE WHEN rate_limit.last_request <= ${now - window} THEN 1 ELSE rate_limit.count + 1 END,
+        last_request = CASE WHEN rate_limit.last_request <= ${now - window}
+          THEN excluded.last_request ELSE rate_limit.last_request END
+      RETURNING count, last_request`;
+
+    return { count: row!.count, lastRequest: Number(row!.last_request) };
+  },
+  async delete(key) {
+    await prisma.rateLimit.deleteMany({ where: { key } });
+  },
+};
+
+export const providerStore: ProviderStore = {
+  async getClient(clientId) {
+    const client = await prisma.oidcClient.findUnique({ where: { clientId } });
+
+    if (!client) return undefined;
+
+    // The provider tells an unset field from a value: hand it undefined, not null or [].
+    return {
+      clientId: client.clientId,
+      clientSecret: client.clientSecret ?? undefined,
+      redirectUris: client.redirectUris,
+      tokenEndpointAuthMethod: (client.tokenEndpointAuthMethod as ClientAuthMethod | null) ?? undefined,
+      clientCredentialsScopes: client.clientCredentialsScopes.length ? client.clientCredentialsScopes : undefined,
+      deviceAuthorization: client.deviceAuthorization,
+      postLogoutRedirectUris: client.postLogoutRedirectUris,
+    };
+  },
+  async saveCode(id, code) {
+    await prisma.oidcCode.create({ data: { id, data: { ...code }, expiresAt: code.expiresAt } });
+  },
+  async takeCode(id) {
+    const rows = await prisma.$queryRaw<{ data: AuthorizationCode }[]>`
+      DELETE FROM oidc_code WHERE id = ${id} RETURNING data`;
+
+    return rows[0]?.data;
+  },
+  async saveRefreshToken(id, grant) {
+    await prisma.oidcRefreshToken.create({
+      data: { id, sub: grant.sub, data: { ...grant }, expiresAt: grant.expiresAt },
+    });
+  },
+  async takeRefreshToken(id) {
+    const rows = await prisma.$queryRaw<{ data: Grant }[]>`
+      DELETE FROM oidc_refresh_token WHERE id = ${id} RETURNING data`;
+
+    return rows[0]?.data;
+  },
+  async saveDeviceCode(id, code) {
+    const record = { data: { ...code }, expiresAt: code.expiresAt };
+
+    await prisma.oidcDeviceCode.upsert({ where: { id }, create: { id, ...record }, update: record });
+  },
+  async getDeviceCode(id) {
+    const row = await prisma.oidcDeviceCode.findUnique({ where: { id } });
+
+    return row?.data as DeviceCode | undefined;
+  },
+  async takeDeviceCode(id) {
+    const rows = await prisma.$queryRaw<{ data: DeviceCode }[]>`
+      DELETE FROM oidc_device_code WHERE id = ${id} RETURNING data`;
+
+    return rows[0]?.data;
+  },
+  async savePushedRequest(id, request) {
+    await prisma.oidcPushedRequest.create({ data: { id, data: { ...request }, expiresAt: request.expiresAt } });
+  },
+  async getPushedRequest(id) {
+    const row = await prisma.oidcPushedRequest.findUnique({ where: { id } });
+
+    return row?.data as PushedRequest | undefined;
+  },
+};
+```
+
+</TabItem>
+<TabItem label="SQL">
+
+```sql
+-- Rate limit increment: $1 a new id, $2 key, $3 now, $4 now minus the window (milliseconds).
+-- Delete is a plain DELETE by key.
+INSERT INTO rate_limit (id, key, count, last_request) VALUES ($1, $2, 1, $3)
+ON CONFLICT (key) DO UPDATE SET
+  count = CASE WHEN rate_limit.last_request <= $4 THEN 1 ELSE rate_limit.count + 1 END,
+  last_request = CASE WHEN rate_limit.last_request <= $4 THEN excluded.last_request ELSE rate_limit.last_request END
+RETURNING count, last_request;
+
+-- OIDC takes: return the row's data, or no row.
+DELETE FROM oidc_code WHERE id = $1 RETURNING data;
+DELETE FROM oidc_refresh_token WHERE id = $1 RETURNING data;
+DELETE FROM oidc_device_code WHERE id = $1 RETURNING data;
+
+-- saveDeviceCode creates or overwrites.
+INSERT INTO oidc_device_code (id, data, expires_at) VALUES ($1, $2, $3)
+ON CONFLICT (id) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at;
+```
+
+node-postgres reads `bigint` as a string: pass `Number(row.last_request)` back to the library.
+
+</TabItem>
+</Tabs>
+
+## Using your own schema
+
+Nothing in the libraries depends on Better Auth's layout. The rows they return are plain objects: store them under any table and column names, with your own id type (leave the row's `id` out for an integer key), or in a key-value store. Only a few values must be kept and handed back:
+
+| Package                                                                                  | Keep                                                                              | Hand back                                                                                                                  |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [password](../../packages/password/)                                                     | The hash                                                                          | `verify(password, hash)`                                                                                                   |
+| [session](../../packages/session/)                                                       | The token hash, the user id, `expiresAt`                                          | The record `get`'s `find` looks up by token hash; `expiresAt` as a `Date`, ISO string or milliseconds                      |
+| [magic-link](../../packages/magic-link/)                                                 | `identifier`, `value`, `expiresAt`                                                | The record found by `identifier` (and `value` for codes), deleted as you read it                                           |
+| [passkey](../../packages/passkey/)                                                       | `credentialID`, `publicKey`, `counter`, the user id; `transports`                 | `verifyAuthentication` reads the first three; the credential lists take `transports` as a comma-separated string or `null` |
+| [otp](../../packages/otp/)                                                               | The secret (encrypted), the last step `verifyTotp` returned, recovery code hashes | `backupCodes` as the JSON string `hashRecoveryCodes` made, or one hash per row checked with password's `verify`            |
+| [api-key](../../packages/api-key/)                                                       | The key hash, the owner                                                           | The record found by `hashApiKey(key)`                                                                                      |
+| [oauth](../../packages/oauth/)                                                           | What you need of the tokens                                                       | Nothing: `toAccount()` is an optional helper                                                                               |
+| [rate-limit](../../packages/rate-limit/), [oidc-provider](../../packages/oidc-provider/) | Anything                                                                          | Your store object decides                                                                                                  |
+
+Where your names differ, rename at the boundary. A session table with `token_hash` and `expires` columns, read with Drizzle:
+
+```ts
+const current = await sessions.get(request, async (token) => {
+  const [row] = await db.select().from(userSessions).where(eq(userSessions.tokenHash, token));
+
+  return row && { ...row, expiresAt: row.expires };
+});
+```
+
+In TypeScript, a missed rename is a type error. What you give up is copying this page: its schemas and stores assume Better Auth's layout. And only with matching names can you insert a returned row as is: Drizzle drops fields your table lacks, but Prisma refuses them, so pick the fields you store.
+
+## Signing out everywhere
+
+Deleting a user deletes their sessions, accounts, two-factor settings, passkeys and OIDC refresh tokens, through `ON DELETE CASCADE`. API keys belong to a `reference_id`, which has no foreign key in Better Auth's schema, so delete them yourself.
+
+To sign a user out of every device without deleting them, delete their rows from `session`, and from `oidc_refresh_token` for the apps that sign in through your OIDC provider. Sealed cookies and the provider's access tokens are stateless and last until they expire.
+
+## Cleanup
+
+Expired rows are refused by the libraries but stay in their tables. Delete them now and then, from a cron job or a scheduled worker:
+
+```sql
+DELETE FROM session WHERE expires_at <= now() AT TIME ZONE 'UTC';
+DELETE FROM verification WHERE expires_at <= now() AT TIME ZONE 'UTC';
+DELETE FROM rate_limit WHERE last_request <= (extract(epoch FROM now()) - 86400) * 1000; -- your longest window
+DELETE FROM oidc_code WHERE expires_at <= extract(epoch FROM now());
+DELETE FROM oidc_refresh_token WHERE expires_at <= extract(epoch FROM now());
+DELETE FROM oidc_device_code WHERE expires_at <= extract(epoch FROM now());
+DELETE FROM oidc_pushed_request WHERE expires_at <= extract(epoch FROM now());
+```
+
+The `timestamp` columns have no time zone, as in Better Auth's schema. Drizzle and Prisma store a `Date` in them as UTC, hence `now() AT TIME ZONE 'UTC'` above. Plain node-postgres uses the process's local time instead: run Node with `TZ=UTC`.

@@ -9,6 +9,7 @@ export default defineConfig({
       sidebar: [
         { label: "Overview", link: "/" },
         { label: "Examples", slug: "examples" },
+        "guides/database",
         { label: "Packages", items: [{ autogenerate: { directory: "packages" } }] },
       ],
     }),
