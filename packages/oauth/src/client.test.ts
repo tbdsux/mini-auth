@@ -251,6 +251,26 @@ test("refuses plain http outside localhost, and keeps the secret off `options`",
   await assert.rejects(ftp.refresh("rt"), /must use https/);
 });
 
+test("createAuthFetch refuses redirects instead of following them", async () => {
+  const seen: string[] = [];
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({ clientId: "c", tokenEndpoint: `${issuer}/token` }),
+    origins: ["https://api.test"],
+    getNewToken: () => Promise.reject(new Error("not used")),
+    getStoredToken: () => ({ accessToken: "ok", tokenType: "Bearer", raw: {} }),
+    fetch: async (input) => {
+      const request = input as Request;
+
+      seen.push(`${request.url} ${request.redirect}`);
+
+      return new Response(null, { status: 307, headers: { location: "https://evil.test/api" } });
+    },
+  });
+
+  await assert.rejects(authFetch("https://api.test/api"), { code: "invalid_response", status: 307 });
+  assert.deepEqual(seen, ["https://api.test/api manual"], "only the allowed origin was called");
+});
+
 test("createAuthFetch retries loading stored tokens after a failed load", async () => {
   let loads = 0;
   const authFetch = createAuthFetch({

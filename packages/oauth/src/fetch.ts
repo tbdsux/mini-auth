@@ -1,4 +1,5 @@
 import type { FetchLike, OAuth2Client, OAuth2Tokens } from "./client.ts";
+import { OAuth2Error } from "./errors.ts";
 
 export interface AuthFetchOptions {
   client: OAuth2Client;
@@ -67,7 +68,19 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
 
     headers.set("authorization", `${dpop ? "DPoP" : "Bearer"} ${token.accessToken}`);
 
-    const res = await send(new Request(request, { headers }));
+    // `manual`, not followed: a redirect could carry the token, proof and body to an origin outside `origins`.
+    const res = await send(new Request(request, { headers, redirect: "manual" }));
+
+    // Browsers and Deno hide a manual redirect as an opaque response with status 0.
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      await res.body?.cancel();
+
+      throw new OAuth2Error(
+        "invalid_response",
+        `${request.url} redirected; the access token is not sent on`,
+        res.status,
+      );
+    }
 
     dpop?.saveNonce(request.url, res);
 

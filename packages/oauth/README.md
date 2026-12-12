@@ -192,6 +192,8 @@ const api = createAuthFetch({
 await api("https://api.example.com/things"); // adds Bearer (or DPoP), refreshes before expiry, retries once on 401
 ```
 
+Redirects are refused with an `OAuth2Error` (`invalid_response`), so the token never follows one to another origin.
+
 ## Testing your sign-in locally
 
 [emulate](https://emulate.dev) runs every provider above locally with real OAuth flows. Start one with `createEmulator({ service, port: 0, seed })` and point the client at `emulator.url`:
