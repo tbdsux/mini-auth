@@ -42,3 +42,14 @@ test("hash and verify run inside workerd with the default iterations, and agree 
   assert.equal((await inWorker<{ ok: boolean }>("verify", { password: "wrong", stored })).ok, false);
   assert.ok(await verify("correct horse", stored));
 });
+
+test("scrypt runs inside workerd with the default settings, and agrees with Node", async () => {
+  const { stored } = await inWorker<{ stored: string }>("hash", {
+    password: "correct horse",
+    options: { algorithm: "scrypt" },
+  });
+
+  assert.match(stored, /^\$scrypt\$ln=14,r=8,p=5\$/);
+  assert.ok((await inWorker<{ ok: boolean }>("verify", { password: "correct horse", stored })).ok);
+  assert.ok(await verify("correct horse", stored));
+});

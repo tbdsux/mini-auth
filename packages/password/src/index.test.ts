@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { pbkdf2Sync } from "node:crypto";
+import { createHmac, pbkdf2Sync, scryptSync } from "node:crypto";
 import { test } from "node:test";
-import { hash, isPwned, needsRehash, verify } from "./index.ts";
+import { hash, isPwned, needsRehash, scrypt, verify } from "./index.ts";
 
 // Low iterations keep the suite fast; the default is covered once.
 const fast = { iterations: 1000 };
@@ -25,6 +25,131 @@ test("output matches PBKDF2 from node:crypto", async () => {
   const expected = pbkdf2Sync("pässword", Buffer.from(salt, "base64"), 1000, 32, "sha256");
 
   assert.equal(Buffer.from(key, "base64").toString("hex"), expected.toString("hex"));
+});
+
+// Small scrypt settings keep the suite fast; the default is covered once.
+const fastScrypt = { algorithm: "scrypt", cost: 16, blockSize: 2, parallelization: 2 } as const;
+
+test("scrypt: hash makes a PHC string that verify accepts, and the key matches node:crypto", async () => {
+  const stored = await hash("pässword", fastScrypt);
+
+  assert.match(stored, /^\$scrypt\$ln=4,r=2,p=2\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/);
+  assert.ok(await verify("pässword", stored));
+  assert.equal(await verify("passwort", stored), false);
+
+  const [, , , salt = "", key = ""] = stored.split("$");
+  const expected = scryptSync("pässword", Buffer.from(salt, "base64"), 32, { N: 16, r: 2, p: 2 });
+
+  assert.equal(Buffer.from(key, "base64").toString("hex"), expected.toString("hex"));
+});
+
+test("scrypt: the default is N=2^14, r=8, p=5 and matches node:crypto", async () => {
+  const stored = await hash("correct horse", { algorithm: "scrypt" });
+  const [, , params, salt = "", key = ""] = stored.split("$");
+  const expected = scryptSync("correct horse", Buffer.from(salt, "base64"), 32, { N: 2 ** 14, r: 8, p: 5 });
+
+  assert.equal(params, "ln=14,r=8,p=5");
+  assert.equal(Buffer.from(key, "base64").toString("hex"), expected.toString("hex"));
+  assert.ok(await verify("correct horse", stored));
+});
+
+test("scrypt: hash rejects invalid options, verify rejects oversized stored settings", async () => {
+  const defaults = { algorithm: "scrypt" } as const;
+
+  await assert.rejects(hash("pw", { ...defaults, cost: 1000 }), /invalid scrypt options/); // not a power of two
+  await assert.rejects(hash("pw", { ...defaults, cost: 1 }));
+  await assert.rejects(hash("pw", { ...defaults, cost: 2 ** 24 })); // 16 GiB
+  await assert.rejects(hash("pw", { ...defaults, blockSize: 0 }));
+  await assert.rejects(hash("pw", { ...defaults, parallelization: 1.5 }));
+  await assert.rejects(hash("pw", { ...defaults, parallelization: 100 }));
+
+  const [, , , salt = "", key = ""] = (await hash("pw", fastScrypt)).split("$");
+
+  assert.equal(await verify("pw", `$scrypt$ln=30,r=8,p=1$${salt}$${key}`), false);
+  assert.equal(await verify("pw", `$scrypt$ln=04,r=2,p=2$${salt}$${key}`), false);
+  assert.equal(await verify("pw", `$scrypt$ln=4,r=2,p=2$${salt}$${key}AAAA`), false);
+});
+
+test("needsRehash tells PBKDF2 from scrypt and compares scrypt settings", async () => {
+  const stored = await hash("pw", fastScrypt);
+
+  assert.equal(needsRehash(stored, fastScrypt), false);
+  assert.equal(needsRehash(stored, { ...fastScrypt, parallelization: 3 }), true);
+  assert.equal(needsRehash(stored, { algorithm: "scrypt" }), true);
+  assert.equal(needsRehash(stored), true); // default is PBKDF2
+  assert.equal(needsRehash(await hash("pw", fast), fastScrypt), true);
+});
+
+test("scrypt returns the raw key for custom formats: any salt and key length, password not normalized", async () => {
+  const salt = new TextEncoder().encode("a hex salt used as text");
+  const options = { cost: 16, blockSize: 16, parallelization: 1, keyLength: 64 };
+  const key = await scrypt("ｃａｆé", salt, options);
+
+  assert.deepEqual(Buffer.from(key), scryptSync("ｃａｆé", salt, 64, { N: 16, r: 16, p: 1 }));
+  assert.equal((await scrypt("pw", salt, { cost: 16 })).length, 32);
+  await assert.rejects(scrypt("pw", salt, { cost: 1000 }), /invalid scrypt options/);
+  await assert.rejects(scrypt("pw", salt, { keyLength: 0 }), /invalid scrypt options/);
+});
+
+test("scrypt pauses so timers run while it works", async () => {
+  let ticks = 0;
+  const timer = setInterval(() => ticks++, 1);
+
+  await hash("correct horse", { algorithm: "scrypt" });
+  clearInterval(timer);
+
+  assert.ok(ticks >= 5, `only ${ticks} timer ticks ran during the hash`);
+});
+
+const pepper = { id: "1", secret: "server secret" };
+
+test("pepper: the hash names its id, is HMAC-SHA256 of the password, and needs the secret to verify", async () => {
+  const stored = await hash("pässword", { ...fast, hash: "SHA-256", pepper });
+
+  assert.match(stored, /^\$pbkdf2-sha256\$i=1000,k=1\$/);
+  assert.ok(await verify("pässword", stored, { pepper }));
+  assert.equal(await verify("pässword", stored, { pepper: { id: "1", secret: "another secret" } }), false);
+  await assert.rejects(verify("pässword", stored), /no pepper with id "1"/);
+
+  const [, , , salt = "", key = ""] = stored.split("$");
+  const peppered = createHmac("sha256", "server secret").update("pässword").digest();
+  const expected = pbkdf2Sync(peppered, Buffer.from(salt, "base64"), 1000, 32, "sha256");
+
+  assert.equal(Buffer.from(key, "base64").toString("hex"), expected.toString("hex"));
+
+  const scrypted = await hash("pw", { ...fastScrypt, pepper });
+
+  assert.match(scrypted, /^\$scrypt\$ln=4,r=2,p=2,k=1\$/);
+  assert.ok(await verify("pw", scrypted, { pepper }));
+});
+
+test("pepper: rotation and adoption go through needsRehash", async () => {
+  const next = { id: "2", secret: "new secret" };
+  const old = await hash("pw", { ...fast, pepper });
+  const plain = await hash("pw", fast);
+
+  // Old and unpeppered hashes still verify once the new pepper is configured, and are flagged for a rehash.
+  assert.ok(await verify("pw", old, { pepper: [next, pepper] }));
+  assert.ok(await verify("pw", plain, { pepper: [next, pepper] }));
+  assert.equal(needsRehash(old, { ...fast, pepper: next }), true);
+  assert.equal(needsRehash(plain, { ...fast, pepper: next }), true);
+  assert.equal(needsRehash(old, { ...fast, pepper }), false);
+  assert.equal(needsRehash(old, fast), true);
+
+  await assert.rejects(hash("pw", { pepper: { id: "bad id", secret: "s" } }), /invalid pepper/);
+  await assert.rejects(hash("pw", { pepper: { id: "1", secret: "" } }), /invalid pepper/);
+});
+
+test("maxLength: hash throws and verify returns false for an over-long password", async () => {
+  const long = "a".repeat(257);
+
+  await assert.rejects(hash(long, fast), /longer than 256/);
+  assert.ok(await hash("a".repeat(256), fast));
+
+  const stored = await hash(long, { ...fast, maxLength: 300 });
+
+  assert.equal(await verify(long, stored), false);
+  assert.ok(await verify(long, stored, { maxLength: 300 }));
 });
 
 test("verify rejects a wrong password", async () => {

@@ -3,10 +3,10 @@ import { hash, verify } from "../dist/index.js";
 
 export default {
   async fetch(request) {
-    const { action, password, stored } = await request.json();
+    const { action, password, stored, options } = await request.json();
 
     try {
-      if (action === "hash") return Response.json({ stored: await hash(password) });
+      if (action === "hash") return Response.json({ stored: await hash(password, options) });
 
       if (action === "verify") return Response.json({ ok: await verify(password, stored) });
 
