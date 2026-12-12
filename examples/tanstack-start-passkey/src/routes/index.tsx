@@ -24,10 +24,17 @@ import {
 
 const getUser = createServerFn().handler(() => readCookie(session));
 
+// shortcut: the name is the account, so it must be unique; a real app keys sessions by user id and treats names as labels.
+function nameTaken(name: string) {
+  return [...passkeys.values()].some((passkey) => passkey.name === name);
+}
+
 const startRegistration = createServerFn({ method: "POST" })
   .validator((name: string) => String(name).trim())
   .handler(async ({ data: name }) => {
     if (!name || name.length > 64) throw new Error("Enter a name of 1 to 64 characters");
+
+    if (nameTaken(name)) throw new Error("That name is taken");
 
     const userId = crypto.randomUUID();
     const options = registrationOptions({ rpId, rpName: "@tbdhdev/auth-passkey example", user: { id: userId, name } });
@@ -48,6 +55,9 @@ const finishRegistration = createServerFn({ method: "POST" })
     if (!pending || !openChallenges.delete(pending.challenge)) throw new Error("Registration expired, try again");
 
     const { passkey } = await verifyRegistration(data, { challenge: pending.challenge, origin: ORIGIN, rpId });
+
+    // Checked after the last await, right before saving, so two people can't both claim the name.
+    if (nameTaken(pending.name)) throw new Error("That name is taken");
 
     passkeys.set(passkey.credentialID, { ...passkey, userId: pending.userId, name: pending.name });
     await writeCookie(session, { name: pending.name });
