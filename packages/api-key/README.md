@@ -8,27 +8,38 @@ A key looks like `sk_live_4fNq…e8Kq0zT1R2`:
 - **43 random base62 characters** (about 256 bits), drawn without modulo bias. No `-` or `_`, so a double-click selects the whole key.
 - **A 6-character CRC32 checksum**, like GitHub's tokens. `isApiKey` turns away typos, truncated pastes and keys from other services without a database lookup.
 
-The library stores nothing. You store the key's **hash** (never the key itself) in your own table, with whatever else a key needs: its owner, a name, scopes, an expiry. Show the key to the user **once**, when it is created.
+The library stores nothing. It builds rows for [Better Auth](https://www.better-auth.com)'s `apikey` table (its API key plugin's schema) that you insert with Drizzle, Prisma or plain SQL. A row holds the key's **hash**, never the key itself, so show the key to the user **once**, when it is created.
 
 ## Usage
+
+The examples use Drizzle and an `apikey` table with Better Auth's columns: `id`, `configId` (default `"default"`), `name`, `start`, `referenceId` (the owner), `prefix`, `key` (the hash), `enabled` (default `true`), `expiresAt`, `createdAt`, `updatedAt`, and rate-limit and refill columns with database defaults.
 
 ### Create a key
 
 ```ts
 import { generateApiKey } from "@tbdhdev/auth-api-key";
 
-const { key, hash, hint } = await generateApiKey({ prefix: "sk_live" });
+const { key, apikey: row } = await generateApiKey({ prefix: "sk_live" });
 
-await db.apiKeys.insert({ id: crypto.randomUUID(), userId, name, hash, hint, createdAt: new Date() });
+await db.insert(apikey).values({ ...row, referenceId: userId, name });
 
 // Show `key` now, once. Only its hash is kept, so it can't be shown again.
 ```
+
+`row` holds `id` (`crypto.randomUUID()`), `key` (the hash), `prefix`, `start`, `createdAt` and `updatedAt`. Add what only you know: `referenceId` and `name`, and `expiresAt` for a key that expires.
 
 `prefix` starts with a letter and holds letters, digits and `_`, but doesn't end with `_`; anything else throws.
 
 ### List keys
 
-`hint` is the prefix and the key's last 4 characters, e.g. `sk_live_…T1R2`. Store it next to the hash and show it in the list of a user's keys, so they can tell which one to revoke.
+`start` is the prefix and the first 4 random characters, e.g. `sk_live_4fNq`. Show it in the list of a user's keys, so they can tell which one to revoke:
+
+```ts
+const keys = await db
+  .select({ id: apikey.id, name: apikey.name, start: apikey.start, createdAt: apikey.createdAt })
+  .from(apikey)
+  .where(eq(apikey.referenceId, userId));
+```
 
 ### Verify a request
 
@@ -40,24 +51,42 @@ const key = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
 // Format, prefix and checksum: no database hit for malformed keys.
 if (!key || !isApiKey(key, { prefix: "sk_live" })) return new Response("Invalid API key", { status: 401 });
 
-const record = await db.apiKeys.findByHash(await hashApiKey(key));
+const [row] = await db
+  .select()
+  .from(apikey)
+  .where(eq(apikey.key, await hashApiKey(key)));
 
-if (!record) return new Response("Invalid API key", { status: 401 });
+if (!row || !row.enabled || (row.expiresAt && row.expiresAt <= new Date())) {
+  return new Response("Invalid API key", { status: 401 });
+}
 
-// record.userId made this request.
+// row.referenceId made this request.
 ```
 
-Index the hash column: every request looks a key up by it.
+Index the `key` column (Better Auth's schema does): every request looks a key up by it.
 
 ### Revoke a key
 
-Delete its row. The next request with that key finds no record and gets 401.
+Delete its row, or set `enabled` to `false` to keep it for the record:
+
+```ts
+await db
+  .update(apikey)
+  .set({ enabled: false, updatedAt: new Date() })
+  .where(and(eq(apikey.id, id), eq(apikey.referenceId, userId)));
+```
+
+The next request with that key finds no row, or a disabled one, and gets 401.
+
+### Better Auth compatibility
+
+`hashApiKey` is Better Auth's default key hasher: SHA-256, unpadded base64url. So the `key` column is compatible with it: it holds what Better Auth would store for the same key. The rate-limit, refill, `permissions` and `metadata` columns are left to their defaults; this library doesn't read them.
 
 ## API
 
-- `generateApiKey({ prefix })` → `Promise<{ key, hash, hint }>`: `key` is `<prefix>_<43 base62><6 base62 checksum>`. `hash` is `hashApiKey(key)`.
-- `hashApiKey(key)` → `Promise<string>`: SHA-256 of the key, base64url (43 characters).
-- `isApiKey(key, { prefix? })` → `boolean`: true when `key` has the format above and its checksum matches. Without `prefix`, any valid prefix passes; with it, the key's prefix must be exactly `prefix`. It says nothing about whether the key exists or was revoked: that's the database lookup.
+- `generateApiKey({ prefix })` → `Promise<{ key, apikey }>`: `key` is `<prefix>_<43 base62><6 base62 checksum>`. `apikey` is `{ id, key, prefix, start, createdAt, updatedAt }`, a row for the `apikey` table, whose `key` is `hashApiKey(key)`.
+- `hashApiKey(key)` → `Promise<string>`: SHA-256 of the key, unpadded base64url (43 characters).
+- `isApiKey(key, { prefix? })` → `boolean`: true when `key` has the format above and its checksum matches. Without `prefix`, any valid prefix passes; with it, the key's prefix must be exactly `prefix`. It says nothing about whether the key exists, is enabled or has expired: that's the database lookup.
 
 ## Why SHA-256 and not a password hash
 

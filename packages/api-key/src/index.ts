@@ -3,10 +3,20 @@ import { base64UrlEncode, sha256 } from "@tbdhdev/auth-core";
 export interface ApiKey {
   /** Show this to the user once; never store it. */
   key: string;
-  /** SHA-256 of the key, base64url. Store this and look keys up by it. */
-  hash: string;
-  /** The prefix and the key's last 4 characters, e.g. `sk_live_…a1B2`: safe to store and show in a list of keys. */
-  hint: string;
+  /** A row for Better Auth's `apikey` table. Add `referenceId` (the owner), `name` and `expiresAt`, then insert it. */
+  apikey: ApiKeyRow;
+}
+
+/** The `apikey` columns this library can fill; the rest are yours or have database defaults. */
+export interface ApiKeyRow {
+  id: string;
+  /** SHA-256 of the key, unpadded base64url: look keys up by it. */
+  key: string;
+  prefix: string;
+  /** The prefix and the first 4 random characters, e.g. `sk_live_4fNq`: safe to store and show in a list of keys. */
+  start: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -28,11 +38,22 @@ export async function generateApiKey({ prefix }: { prefix: string }): Promise<Ap
 
   const body = `${prefix}_${randomBase62(SECRET_LENGTH)}`;
   const key = body + checksum(body);
+  const now = new Date();
 
-  return { key, hash: await hashApiKey(key), hint: `${prefix}_…${key.slice(-4)}` };
+  return {
+    key,
+    apikey: {
+      id: crypto.randomUUID(),
+      key: await hashApiKey(key),
+      prefix,
+      start: key.slice(0, prefix.length + 5),
+      createdAt: now,
+      updatedAt: now,
+    },
+  };
 }
 
-/** SHA-256 of `key`, base64url: the value to store and look the key up by. */
+/** SHA-256 of `key`, unpadded base64url (as Better Auth's default key hasher): the `key` column to look it up by. */
 export async function hashApiKey(key: string): Promise<string> {
   return base64UrlEncode(await sha256(key));
 }

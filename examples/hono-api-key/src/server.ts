@@ -1,13 +1,17 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { generateApiKey, hashApiKey, isApiKey } from "@tbdhdev/auth-api-key";
+import { generateApiKey, hashApiKey, isApiKey, type ApiKeyRow } from "@tbdhdev/auth-api-key";
 
 const ORIGIN = "http://localhost:3000";
 const PREFIX = "demo_sk";
 
-// shortcut: an in-memory table keyed by hash, lost on restart and shared by everyone (no accounts); store these rows
-// in your database with the owner's user id, and index the hash.
-const keys = new Map<string, { id: string; name: string; hint: string }>();
+// Better Auth's `apikey` columns this demo uses; the rest have database defaults.
+type Row = ApiKeyRow & { referenceId: string; name: string; enabled: boolean; expiresAt: Date | null };
+
+// shortcut: an in-memory `apikey` table, lost on restart and shared by everyone (no accounts, so every row's owner is
+// one demo user); insert these rows into your database with the signed-in user's id, and index the `key` column.
+const apikeys: Row[] = [];
+const DEMO_USER = "demo-user";
 
 const app = new Hono();
 
@@ -15,11 +19,11 @@ app.get("/", (c) => c.html(page(keyList())));
 
 app.post("/keys", async (c) => {
   const name = String((await c.req.formData()).get("name") ?? "").trim() || "Untitled";
-  const { key, hash, hint } = await generateApiKey({ prefix: PREFIX });
+  const { key, apikey } = await generateApiKey({ prefix: PREFIX });
 
-  keys.set(hash, { id: crypto.randomUUID(), name, hint });
+  apikeys.push({ ...apikey, referenceId: DEMO_USER, name, enabled: true, expiresAt: null });
 
-  // The key is in this response only: the table keeps just its hash.
+  // The key is in this response only: the table keeps just its hash, in the `key` column.
   return c.html(
     page(`<div role="status">
   <p>Copy your new key now. It won't be shown again.</p>
@@ -31,9 +35,11 @@ ${keyList()}`),
   );
 });
 
-// Revoking is deleting the row: the key's next request finds nothing and gets 401.
+// Revoking deletes the row (or set `enabled` to false to keep it): the key's next request finds nothing and gets 401.
 app.post("/keys/:id/revoke", (c) => {
-  for (const [hash, row] of keys) if (row.id === c.req.param("id")) keys.delete(hash);
+  const index = apikeys.findIndex((row) => row.id === c.req.param("id") && row.referenceId === DEMO_USER);
+
+  if (index !== -1) apikeys.splice(index, 1);
 
   return c.redirect("/", 303);
 });
@@ -44,19 +50,22 @@ app.get("/api/whoami", async (c) => {
   // Format, prefix and checksum: typos and other services' keys are turned away before any lookup.
   if (!key || !isApiKey(key, { prefix: PREFIX })) return c.json({ error: "missing or malformed API key" }, 401);
 
-  const row = keys.get(await hashApiKey(key));
+  const hash = await hashApiKey(key);
+  const row = apikeys.find((entry) => entry.key === hash);
 
-  if (!row) return c.json({ error: "unknown or revoked API key" }, 401);
+  if (!row || !row.enabled || (row.expiresAt && row.expiresAt <= new Date())) {
+    return c.json({ error: "unknown, revoked, disabled or expired API key" }, 401);
+  }
 
-  return c.json({ name: row.name, hint: row.hint });
+  return c.json({ name: row.name, start: row.start });
 });
 
 serve({ fetch: app.fetch, port: 3000 }, () => console.log(ORIGIN));
 
 function keyList() {
-  const rows = [...keys.values()].map(
+  const rows = apikeys.map(
     (row) => `<li>
-  <span><strong>${escapeHtml(row.name)}</strong> <code>${escapeHtml(row.hint)}</code></span>
+  <span><strong>${escapeHtml(row.name)}</strong> <code>${escapeHtml(row.start)}…</code></span>
   <form method="post" action="/keys/${row.id}/revoke"><button>Revoke</button></form>
 </li>`,
   );

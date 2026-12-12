@@ -6,13 +6,20 @@ import { generateApiKey, hashApiKey, isApiKey } from "./index.ts";
 
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-test("generateApiKey returns a prefixed base62 key, its SHA-256 and a hint", async () => {
-  const { key, hash, hint } = await generateApiKey({ prefix: "sk_live" });
+test("generateApiKey returns a prefixed base62 key and a Better Auth apikey row", async () => {
+  const before = Date.now();
+  const { key, apikey } = await generateApiKey({ prefix: "sk_live" });
 
   assert.match(key, /^sk_live_[0-9A-Za-z]{49}$/);
   assert.equal(key.length, "sk_live_".length + 43 + 6);
-  assert.equal(hash, createHash("sha256").update(key).digest("base64url"));
-  assert.equal(hint, `sk_live_…${key.slice(-4)}`);
+  assert.deepEqual(Object.keys(apikey).toSorted(), ["createdAt", "id", "key", "prefix", "start", "updatedAt"]);
+  assert.match(apikey.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(apikey.key, createHash("sha256").update(key).digest("base64url"));
+  assert.equal(apikey.prefix, "sk_live");
+  assert.equal(apikey.start, key.slice(0, "sk_live_".length + 4));
+  assert.ok(apikey.createdAt.getTime() >= before && apikey.createdAt.getTime() <= Date.now());
+  assert.deepEqual(apikey.updatedAt, apikey.createdAt);
+  assert.notEqual((await generateApiKey({ prefix: "sk_live" })).apikey.id, apikey.id);
 });
 
 test("keys are unique", async () => {
@@ -52,10 +59,13 @@ test("the checksum is CRC32 (IEEE) of prefix_secret, base62 in 6 characters", as
   assert.equal(isApiKey(`acme_sk_live_${BASE62.slice(0, 43)}2Dj4d4`), true);
 });
 
-test("hashApiKey is stable and plain SHA-256", async () => {
-  const { key, hash } = await generateApiKey({ prefix: "sk_live" });
+test("hashApiKey is stable and plain SHA-256, unpadded base64url like Better Auth's default hasher", async () => {
+  const { key, apikey } = await generateApiKey({ prefix: "sk_live" });
 
-  assert.equal(await hashApiKey(key), hash);
+  assert.equal(await hashApiKey(key), apikey.key);
+  assert.match(apikey.key, /^[\w-]{43}$/);
+  // SHA-256("abc"), base64url without "=".
+  assert.equal(await hashApiKey("abc"), "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
   assert.equal(await hashApiKey(key), await hashApiKey(key));
 });
 
@@ -100,10 +110,11 @@ test("isApiKey rejects truncated, extended and wrapped keys", async () => {
 });
 
 test("prefixes may contain _", async () => {
-  const { key, hint } = await generateApiKey({ prefix: "acme_sk_live" });
+  const { key, apikey } = await generateApiKey({ prefix: "acme_sk_live" });
 
   assert.match(key, /^acme_sk_live_[0-9A-Za-z]{49}$/);
-  assert.match(hint, /^acme_sk_live_…[0-9A-Za-z]{4}$/);
+  assert.equal(apikey.prefix, "acme_sk_live");
+  assert.match(apikey.start, /^acme_sk_live_[0-9A-Za-z]{4}$/);
   assert.equal(isApiKey(key), true);
   assert.equal(isApiKey(key, { prefix: "acme_sk_live" }), true);
   assert.equal(isApiKey(key, { prefix: "sk_live" }), false);
