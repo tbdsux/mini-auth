@@ -146,14 +146,15 @@ export async function verifyTotp(
 
   checkPeriod(period);
 
+  if (!Number.isFinite(time)) throw new Error("time must be a finite number of milliseconds");
+
   const key = await importKey(secret, algorithm);
   const current = Math.floor(time / 1000 / period);
   let matched: number | null = null;
 
-  // Check every step without stopping early, so timing does not reveal which one matched.
-  for (let step = current - window; step <= current + window; step++) {
-    if (step < 0) continue;
-
+  // Check every step without stopping early, so timing does not reveal which one matched. Steps start at 0: from a
+  // huge negative step, `step++` would change nothing and spin forever without yielding.
+  for (let step = Math.max(0, current - window); step <= current + window; step++) {
     if (timingSafeEqual(await compute(key, step, digits), code) && matched === null) matched = step;
   }
 

@@ -80,6 +80,12 @@ test("verifyTotp returns the matched step within the window", async () => {
   await assert.rejects(verifyTotp(previous, secret, { time, period: -30 }), /period/);
   await assert.rejects(verifyTotp(previous, secret, { time, period: Number.NaN }), /period/);
   await assert.rejects(totp(secret, { time, period: 0 }), /period/);
+
+  for (const bad of [Number.NaN, Infinity, -Infinity]) {
+    await assert.rejects(verifyTotp(previous, secret, { time: bad }), /time/, String(bad));
+  }
+
+  assert.equal(await verifyTotp(previous, secret, { time: -1e300 }), null, "returns instead of spinning");
 });
 
 test("otpauthUri encodes label and parameters", () => {
