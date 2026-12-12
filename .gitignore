@@ -7,3 +7,4 @@ next-env.d.ts
 .env.local
 # Written by `next dev` on every run.
 examples/nextjs-*/AGENTS.md
+.claude/
