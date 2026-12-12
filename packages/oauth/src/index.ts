@@ -1,3 +1,4 @@
+export * from "./account.ts";
 export * from "./client.ts";
 export * from "./dpop.ts";
 export { OAuth2Error } from "./errors.ts";

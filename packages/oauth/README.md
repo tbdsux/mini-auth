@@ -96,6 +96,26 @@ Each is its own import, e.g. `import { MicrosoftClient } from "@tbdhdev/auth-oau
 | `@tbdhdev/auth-oauth/providers/linear`    | `LinearClient`    |                                                         | `getViewer(accessToken)` for identity.                                                                                                                                                                                                                                                                                       |
 | `@tbdhdev/auth-oauth/providers/vercel`    | `VercelClient`    |                                                         | Sign in with Vercel; `getUser(accessToken)` reads userinfo.                                                                                                                                                                                                                                                                  |
 
+## Storing accounts
+
+`toAccount` turns tokens into a row of Better Auth's `account` table, which links the provider's user to yours. Add `userId`:
+
+```ts
+import { toAccount } from "@tbdhdev/auth-oauth";
+
+const tokens = await client.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+const accountId = tokens.idTokenClaims!.sub; // GitHub: String((await github.getUser(tokens.accessToken)).id)
+
+const linked = await db.query.account.findFirst({
+  where: and(eq(account.providerId, "google"), eq(account.accountId, accountId)),
+});
+
+if (!linked)
+  await db.insert(account).values({ ...toAccount({ providerId: "google", accountId, tokens }), userId: user.id });
+```
+
+Find users by `providerId` and `accountId`, never by email. The row is `{ id, providerId, accountId, accessToken, refreshToken, idToken, accessTokenExpiresAt, refreshTokenExpiresAt, scope, createdAt, updatedAt }`, with `scope` comma-separated as Better Auth stores it. Tokens are copied as they are: encrypt them before storing, or leave them out if you never call the provider again. After a `refresh`, update the token columns from a new `toAccount`, keeping the row's `id` and `createdAt`.
+
 ## Other grants
 
 ```ts
