@@ -22,7 +22,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
 
   return (
     <>
-      {error && <p role="alert">{errors[error]}</p>}
+      {error && Object.hasOwn(errors, error) && <p role="alert">{errors[error]}</p>}
       {sent ? (
         <form action={signInWithCode}>
           <p>Check the server console for your sign-in link, or type the code from it.</p>

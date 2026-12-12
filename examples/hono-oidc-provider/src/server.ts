@@ -90,7 +90,8 @@ app.post("/login", async (c) => {
   const sub = String(form.get("sub"));
   const next = URL.parse(String(form.get("next") ?? "/"), ORIGIN);
 
-  if (!users[sub]) return c.text("Unknown user", 400);
+  // hasOwn: `users.constructor` and the like are not users.
+  if (!Object.hasOwn(users, sub)) return c.text("Unknown user", 400);
 
   c.header("set-cookie", await idp.commit({ sub, authTime: Math.floor(Date.now() / 1000) }));
 
