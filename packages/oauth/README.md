@@ -40,7 +40,11 @@ When the token response has an `id_token`, it is verified before you see it: its
 const claims = await client.verifyIdToken(idToken, { nonce }); // verify one yourself
 ```
 
-## Google
+## Providers
+
+Each provider is its own import, with its endpoints, default scopes and claims built in. All share `authorize` / `callback` / `refresh` / `revoke`. Any other OpenID Connect server works through `OAuth2Client` with its `issuer`.
+
+### Google
 
 ```ts
 import { GoogleClient } from "@tbdhdev/auth-oauth/providers/google";
@@ -58,9 +62,15 @@ const tokens = await google.callback(request.url, { redirectUri, state, codeVeri
 tokens.idTokenClaims; // GoogleClaims: sub, email, email_verified, name, picture, hd...
 ```
 
-Google's endpoints are built in, so there is no discovery request. Pass `issuer` to use a Google-compatible server instead (such as a local emulator); its endpoints are then discovered. `hostedDomain` is enforced on the verified id_token, not just sent as the `hd` hint, so it needs the `openid` scope.
+Google's endpoints are built in, so there is no discovery request. Pass `issuer` to use a Google-compatible server instead (such as a local emulator); its endpoints are then discovered.
 
-## GitHub
+`hostedDomain` is enforced on the verified id_token, not just sent as the `hd` hint, so it needs the `openid` scope.
+
+`offline: true` sets `access_type=offline` and `prompt=consent`, since Google only issues a refresh token on consent.
+
+**User id:** `tokens.idTokenClaims.sub`. It never changes for a Google account; the email can.
+
+### GitHub
 
 ```ts
 import { GitHubClient } from "@tbdhdev/auth-oauth/providers/github";
@@ -79,22 +89,217 @@ user.emailVerified;
 await github.revoke(tokens.accessToken); // GitHub's own revoke API
 ```
 
-Works for OAuth Apps and GitHub Apps. For GitHub Enterprise or an emulator, set `baseUrl` (web host) and `apiUrl` (REST API root); `refresh` only applies to GitHub Apps with expiring user tokens.
+Works for OAuth Apps and GitHub Apps. For GitHub Enterprise or an emulator, set `baseUrl` (web host) and `apiUrl` (REST API root). `refresh` only applies to GitHub Apps with expiring user tokens.
 
-## More providers
+**User id:** `String((await github.getUser(tokens.accessToken)).id)`. There is no id_token, so no `sub`. Don't use `login`: users can rename themselves.
 
-Each is its own import, e.g. `import { MicrosoftClient } from "@tbdhdev/auth-oauth/providers/microsoft"`. All share `authorize` / `callback` / `refresh` / `revoke`.
+### Microsoft
 
-| Import                                    | Client            | Setup                                                   | Notes                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------- | ----------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@tbdhdev/auth-oauth/providers/microsoft` | `MicrosoftClient` | `tenant` (default `common`)                             | Multi-tenant issuers are checked against the token's own `tid`. The `email` claim is unverified: identify users by `sub`. `offline: true` adds `offline_access`. No `revoke`: Microsoft has no revocation endpoint.                                                                                                          |
-| `@tbdhdev/auth-oauth/providers/apple`     | `AppleClient`     | `teamId`, `keyId`, `privateKey` (.p8)                   | Signs and caches the ES256 client secret. With `name`/`email` Apple POSTs the callback: pass `new URLSearchParams(await request.text())`. `tokens.user` holds the name, sent on first sign-in only; the email is in `idTokenClaims`. The callback is a cross-site POST, so the cookie holding `state` needs `SameSite=None`. |
-| `@tbdhdev/auth-oauth/providers/okta`      | `OktaClient`      | `issuer` (e.g. `https://dev-1.okta.com/oauth2/default`) | OpenID Connect via discovery.                                                                                                                                                                                                                                                                                                |
-| `@tbdhdev/auth-oauth/providers/clerk`     | `ClerkClient`     | `issuer` (your Frontend API URL)                        | Claims include `org_id`, `org_role`.                                                                                                                                                                                                                                                                                         |
-| `@tbdhdev/auth-oauth/providers/cognito`   | `CognitoClient`   | `region`, `userPoolId`                                  | Discovery finds your hosted UI domain.                                                                                                                                                                                                                                                                                       |
-| `@tbdhdev/auth-oauth/providers/slack`     | `SlackClient`     |                                                         | "Add to Slack" install: bot token plus `team`, `authedUser`. Needs at least one bot scope. Comma-separated scopes.                                                                                                                                                                                                           |
-| `@tbdhdev/auth-oauth/providers/linear`    | `LinearClient`    |                                                         | `getViewer(accessToken)` for identity.                                                                                                                                                                                                                                                                                       |
-| `@tbdhdev/auth-oauth/providers/vercel`    | `VercelClient`    |                                                         | Sign in with Vercel; `getUser(accessToken)` reads userinfo.                                                                                                                                                                                                                                                                  |
+Microsoft Entra ID (work and school) and personal Microsoft accounts.
+
+```ts
+import { MicrosoftClient } from "@tbdhdev/auth-oauth/providers/microsoft";
+
+const microsoft = new MicrosoftClient({
+  clientId: "...",
+  clientSecret: "...",
+  tenant: "common", // default; or organizations, consumers, a tenant ID or a domain
+});
+
+// Scopes default to openid profile email. offline: true adds offline_access for a refresh token.
+const { url, state, codeVerifier, nonce } = await microsoft.authorize({ redirectUri, offline: true });
+
+const tokens = await microsoft.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+tokens.idTokenClaims; // MicrosoftClaims: sub, tid, oid, preferred_username, email, name
+```
+
+Microsoft's endpoints are built in. Pass `issuer` to use a Microsoft-compatible server instead (such as a local emulator); its endpoints are then discovered.
+
+The id_token's issuer holds the account's own tenant, so it is checked against the token's `tid`. With `consumers`, `organizations`, a tenant ID or a domain, the tenant must match too; a domain is resolved to its tenant ID with one request, then cached.
+
+There is no `revoke`: Microsoft has no revocation endpoint.
+
+**User id:** `tokens.idTokenClaims.sub`. It is different in each app registration; to match a user across your apps, use `oid` together with `tid`. Never use `email`: Microsoft doesn't verify it and tenant admins can edit it.
+
+### Apple
+
+```ts
+import { AppleClient } from "@tbdhdev/auth-oauth/providers/apple";
+
+const apple = new AppleClient({
+  clientId: "com.example.web", // Services ID (web) or bundle ID (native)
+  teamId: "...",
+  keyId: "...",
+  privateKey: "-----BEGIN PRIVATE KEY-----...", // contents of the .p8 file
+});
+
+// Scopes default to name email. A nonce is always sent.
+const { url, state, codeVerifier, nonce } = await apple.authorize({ redirectUri });
+
+// With name or email, Apple POSTs the callback: pass the form body.
+const tokens = await apple.callback(new URLSearchParams(await request.text()), {
+  redirectUri,
+  state,
+  codeVerifier,
+  nonce,
+});
+tokens.idTokenClaims; // AppleClaims: sub, email, email_verified, is_private_email
+tokens.user?.name; // { firstName, lastName }, on the user's first sign-in only
+```
+
+The client secret is a short-lived ES256 JWT signed with your key. It is made and cached for you; the key never leaves your process.
+
+The callback is a cross-site POST, so the cookie holding `state` needs `SameSite=None`.
+
+Apple sends the name once, on the user's first sign-in: save it then. It arrives unsigned through the browser, so read the email from `idTokenClaims`, not from the form.
+
+Pass `issuer` to use an Apple-compatible server instead, such as a local emulator.
+
+**User id:** `tokens.idTokenClaims.sub`. It is the same for all apps of one developer team. The email may be a private relay address (`is_private_email`).
+
+### Okta
+
+```ts
+import { OktaClient } from "@tbdhdev/auth-oauth/providers/okta";
+
+const okta = new OktaClient({
+  issuer: "https://dev-123.okta.com/oauth2/default", // or the org server, https://dev-123.okta.com
+  clientId: "...",
+  clientSecret: "...",
+});
+
+// Scopes default to openid profile email. offline: true adds offline_access for a refresh token.
+const { url, state, codeVerifier, nonce } = await okta.authorize({ redirectUri });
+
+const tokens = await okta.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+```
+
+OpenID Connect: the endpoints are discovered from `issuer`.
+
+**User id:** `tokens.idTokenClaims.sub`, the Okta user id.
+
+### Clerk
+
+Sign in with Clerk as an OAuth / OpenID Connect provider.
+
+```ts
+import { ClerkClient } from "@tbdhdev/auth-oauth/providers/clerk";
+
+const clerk = new ClerkClient({
+  issuer: "https://clerk.example.com", // your Frontend API URL, or https://<slug>.clerk.accounts.dev
+  clientId: "...",
+  clientSecret: "...",
+});
+
+// Scopes default to openid profile email. offline: true adds offline_access for a refresh token.
+const { url, state, codeVerifier, nonce } = await clerk.authorize({ redirectUri });
+
+const tokens = await clerk.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+tokens.idTokenClaims; // ClerkClaims: sub, email, email_verified, name, picture, org_id, org_slug, org_role
+```
+
+The endpoints are discovered from `issuer`. The `org_*` claims are set when the user has an active organization.
+
+**User id:** `tokens.idTokenClaims.sub`, the Clerk user id.
+
+### Cognito
+
+Amazon Cognito user pool sign-in.
+
+```ts
+import { CognitoClient } from "@tbdhdev/auth-oauth/providers/cognito";
+
+const cognito = new CognitoClient({
+  region: "us-east-1",
+  userPoolId: "us-east-1_AbCdEfGhI",
+  clientId: "...",
+  clientSecret: "...",
+});
+
+// Scopes default to openid profile email.
+const { url, state, codeVerifier, nonce } = await cognito.authorize({ redirectUri });
+
+const tokens = await cognito.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+tokens.idTokenClaims; // CognitoClaims: sub, cognito:username, cognito:groups, email, email_verified
+```
+
+Discovery points the client at your pool's hosted UI domain, so only the region and pool ID are needed. Pass `issuer` instead of both to use a Cognito-compatible server, such as a local emulator.
+
+**User id:** `tokens.idTokenClaims.sub`. It is unique within one user pool.
+
+### Slack
+
+"Add to Slack": installs your Slack app into a workspace (OAuth v2) and returns its bot token.
+
+```ts
+import { SlackClient } from "@tbdhdev/auth-oauth/providers/slack";
+
+const slack = new SlackClient({ clientId: "...", clientSecret: "..." });
+
+const { url, state, codeVerifier } = await slack.authorize({
+  redirectUri,
+  scopes: ["chat:write"], // bot scopes: at least one
+  userScopes: ["users:read"], // optional: also get a token for the installing user
+});
+
+const tokens = await slack.callback(request.url, { redirectUri, state, codeVerifier });
+tokens.accessToken; // the bot token
+tokens.team; // { id, name }
+tokens.authedUser; // { id, accessToken, scopes }: the installing user
+// also: tokens.appId, tokens.botUserId, tokens.enterprise
+
+await slack.revoke(tokens.accessToken); // Slack's auth.revoke
+```
+
+Slack issues no bot token without a bot scope, so `authorize` rejects an empty `scopes`. Scopes are sent comma-separated. For an emulator, set `baseUrl`.
+
+For user sign-in only, use Sign in with Slack (OpenID Connect) through `OAuth2Client` with `issuer: "https://slack.com"`.
+
+**User id:** There is no id_token, so no `sub`. An install belongs to a workspace: key it by `tokens.team.id` (`tokens.enterprise.id` for an org-wide install). The installing user is `tokens.authedUser.id`, which is only unique within its workspace, so store it together with the team id.
+
+### Linear
+
+```ts
+import { LinearClient } from "@tbdhdev/auth-oauth/providers/linear";
+
+const linear = new LinearClient({ clientId: "...", clientSecret: "..." });
+
+// Scopes default to read.
+const { url, state, codeVerifier } = await linear.authorize({ redirectUri });
+const tokens = await linear.callback(request.url, { redirectUri, state, codeVerifier });
+
+// Linear has no OpenID Connect: identity comes from the GraphQL API.
+const viewer = await linear.getViewer(tokens.accessToken); // { id, name, displayName, email, avatarUrl }
+
+await linear.revoke(tokens.accessToken);
+```
+
+Scopes are sent comma-separated. For an emulator, set `baseUrl` and `apiUrl`.
+
+**User id:** `(await linear.getViewer(tokens.accessToken)).id`. There is no id_token, so no `sub`.
+
+### Vercel
+
+Sign in with Vercel.
+
+```ts
+import { VercelClient } from "@tbdhdev/auth-oauth/providers/vercel";
+
+const vercel = new VercelClient({ clientId: "...", clientSecret: "..." }); // no secret: a public client (PKCE only)
+
+// Scopes default to openid profile email. offline: true adds offline_access for a refresh token.
+const { url, state, codeVerifier, nonce } = await vercel.authorize({ redirectUri });
+
+const tokens = await vercel.callback(request.url, { redirectUri, state, codeVerifier, nonce });
+
+const user = await vercel.getUser(tokens.accessToken); // userinfo: sub, email, email_verified, name, preferred_username, picture
+
+await vercel.revoke(tokens.accessToken);
+```
+
+Vercel's endpoints are built in. For an emulator, set `baseUrl` and `apiUrl`.
+
+**User id:** `tokens.idTokenClaims.sub` (needs the `openid` scope), or `(await vercel.getUser(tokens.accessToken)).sub`: the same value.
 
 ## Storing accounts
 
@@ -104,7 +309,7 @@ Each is its own import, e.g. `import { MicrosoftClient } from "@tbdhdev/auth-oau
 import { toAccount } from "@tbdhdev/auth-oauth";
 
 const tokens = await client.callback(request.url, { redirectUri, state, codeVerifier, nonce });
-const accountId = tokens.idTokenClaims!.sub; // GitHub: String((await github.getUser(tokens.accessToken)).id)
+const accountId = tokens.idTokenClaims!.sub; // providers without an id_token: see each provider's User id above
 
 const linked = await db.query.account.findFirst({
   where: and(eq(account.providerId, "google"), eq(account.accountId, accountId)),
