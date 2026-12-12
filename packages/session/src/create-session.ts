@@ -60,7 +60,7 @@ export function checkSessionOptions({ secrets, maxAge }: SessionOptions): void {
   if (!(Number.isInteger(maxAge) && maxAge > 0)) throw new Error("maxAge must be a positive integer number of seconds");
 }
 
-function cookieHeader(source: CookieSource): string | null | undefined {
+export function cookieHeader(source: CookieSource): string | null | undefined {
   if (!source || typeof source === "string") return source;
 
   const headers = "headers" in source ? source.headers : source;

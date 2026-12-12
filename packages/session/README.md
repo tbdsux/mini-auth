@@ -2,7 +2,7 @@
 
 Zero-dependency stateless encrypted session cookies for Node 24+ and edge runtimes. Built only on Web Crypto.
 
-The session data lives in the cookie itself, encrypted and authenticated with AES-256-GCM, so there is no session store. Opinions: tokens always expire, secrets rotate without logging anyone out, and `unseal` returns `null` (never throws) for anything it cannot trust.
+The session data lives in the cookie itself, encrypted and authenticated with AES-256-GCM, so there is no session store. When you need to revoke sessions one by one, [database sessions](#database-sessions) keep them in Better Auth's `session` table instead. Opinions: tokens always expire, secrets rotate without logging anyone out, and `unseal` returns `null` (never throws) for anything it cannot trust.
 
 ## Usage
 
@@ -151,6 +151,35 @@ export default {
 };
 ```
 
+## Database sessions
+
+A sealed cookie can't be revoked on its own: it stays valid until it expires. When you need that, for "sign out of this device" or a list of active sessions, keep sessions in Better Auth's `session` table. The cookie then holds only a random token, and the table holds its SHA-256 hash, so a leaked table can't be used to sign in:
+
+```ts
+import { createDatabaseSession } from "@tbdhdev/auth-session";
+
+const sessions = createDatabaseSession({ maxAge: 60 * 60 * 24 * 30 }); // seconds
+
+// Sign in: insert the row, send the cookie.
+const { session: row, cookie } = await sessions.create(user.id, {
+  ipAddress, // optional, e.g. from your proxy's header
+  userAgent: request.headers.get("user-agent") ?? undefined,
+});
+await db.insert(session).values(row);
+response.headers.append("Set-Cookie", cookie);
+
+// Each request: the row for the cookie, or null when it is missing, unknown or expired.
+const current = await sessions.get(request, (token) => db.query.session.findFirst({ where: eq(session.token, token) }));
+
+// Sign out: delete the row, and the cookie.
+if (current) await db.delete(session).where(eq(session.id, current.id));
+response.headers.append("Set-Cookie", sessions.destroy());
+```
+
+`create` returns a `session` row: `{ id, token, userId, expiresAt, ipAddress, userAgent, createdAt, updatedAt }`, with the token's hash in `token`. `get` takes the same sources as `createSession`'s `get`, skips `find` for a missing or malformed cookie, and checks `expiresAt` itself. `find` may return `expiresAt` as a `Date`, an ISO string or milliseconds, so a row from a JSON store (Redis, KV) works as it is. Every request reads the table, so keep `token` unique (Better Auth's schema does). To sign a user out everywhere, delete their rows by `userId`. Sessions don't slide: create a new one to extend it. Expired rows stay until you delete them (`DELETE FROM session WHERE expires_at <= now()`).
+
+Options: `maxAge` (required), `cookieName` (default `"session"`) and `cookie`, as for `createSession`; no secrets are needed.
+
 ## Low-level API
 
 `seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover. Pass a `purpose` (`createSession` uses the cookie name) when several kinds of token share the secrets: a token only unseals with the purpose it was sealed for, so a half-finished sign-in can't be passed off as a session. A token sealed without a purpose, like every token from before `purpose` existed, still unseals for any purpose, so upgrading signs no one out; until those tokens expire, they can still be swapped between cookies:
@@ -175,7 +204,7 @@ response.headers.append("set-cookie", serializeCookie("session", "", { maxAge: 0
 const secrets = [env.SESSION_SECRET, env.SESSION_SECRET_OLD];
 ```
 
-Removing a secret is also the only way to revoke tokens before they expire: being stateless, a sealed token stays valid until then.
+Removing a secret is also the only way to revoke tokens before they expire: being stateless, a sealed token stays valid until then. To revoke sessions one by one, use [database sessions](#database-sessions).
 
 ## Cookies
 
