@@ -5,7 +5,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "@tbdhdev/auth",
-      social: [{ icon: "forgejo", label: "Source", href: "https://git.tbdh.app/tbdsux/mini-oauth" }],
+      social: [{ icon: "github", label: "Source", href: "https://github.com/tbdsux/mini-auth" }],
       sidebar: [
         { label: "Overview", link: "/" },
         { label: "Examples", slug: "examples" },

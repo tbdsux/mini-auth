@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
 
-const repo = "https://git.tbdh.app/tbdsux/mini-oauth/src/branch/main";
+const repo = "https://github.com/tbdsux/mini-auth/tree/main";
 const root = new URL("../../", import.meta.url);
 const out = new URL("../src/content/docs/", import.meta.url);
 

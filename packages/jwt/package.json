@@ -2,11 +2,11 @@
   "name": "@tbdhdev/auth-jwt",
   "version": "0.1.0",
   "description": "Zero-dependency JWT sign and verify for Node 24+ and edge runtimes",
-  "homepage": "https://git.tbdh.app/tbdsux/mini-oauth/src/branch/main/packages/jwt",
+  "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/jwt",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://git.tbdh.app/tbdsux/mini-oauth.git",
+    "url": "git+https://github.com/tbdsux/mini-auth.git",
     "directory": "packages/jwt"
   },
   "files": [

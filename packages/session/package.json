@@ -2,11 +2,11 @@
   "name": "@tbdhdev/auth-session",
   "version": "0.1.0",
   "description": "Zero-dependency stateless encrypted session cookies for Node 24+ and edge runtimes",
-  "homepage": "https://git.tbdh.app/tbdsux/mini-oauth/src/branch/main/packages/session",
+  "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/session",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://git.tbdh.app/tbdsux/mini-oauth.git",
+    "url": "git+https://github.com/tbdsux/mini-auth.git",
     "directory": "packages/session"
   },
   "files": [
