@@ -39,7 +39,7 @@ Windows end on a whole second, rounded up, so they never end early.
 
 ## Storage
 
-`memoryStore()` keeps counts in this process's memory: they are lost on restart, and each instance counts on its own. It drops expired keys whenever it has doubled in size (from 1000 keys), so many distinct keys can't grow it without bound.
+`memoryStore()` keeps counts in this process's memory: they are lost on restart, and each instance counts on its own. It drops expired keys whenever it has doubled in size (from 1000 keys), so keys from past windows don't pile up. Keys still inside their window are all kept, at roughly 600 bytes each: a flood of distinct keys, such as random emails at a sign-in form, grows it until their windows end (a million keys is about 600 MB). Where that matters, key by something the attacker can't vary freely, such as the IP, or use a store that caps its own size.
 
 With more than one instance, implement `RateLimitStore` on shared storage. Times are seconds since the epoch:
 
