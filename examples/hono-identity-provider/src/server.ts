@@ -345,6 +345,11 @@ app.post("/device", async (c) => {
 
   if (!user) return c.redirect("/login?next=/device", 303);
 
+  // The same limit as the page above: posting here directly must not be a way around it.
+  const limit = await deviceLimit.consume(user.id);
+
+  if (!limit.allowed) return tooMany(c, limit.retryAfter);
+
   const approved = form.get("answer") === "approve";
   const answered = approved
     ? await provider.approveDevice(userCode, { sub: user.id })
