@@ -1,13 +1,13 @@
 import { appendResponseHeader, getRequestHeader } from "@tanstack/react-start/server";
-import type { Credential } from "@tbdhdev/auth-passkey";
+import type { Passkey } from "@tbdhdev/auth-passkey";
 import { createSession, type Session } from "@tbdhdev/auth-session";
 
 // The browser checks the passkey against this exact origin; rpId is its host name.
 export const ORIGIN = process.env.ORIGIN || "http://localhost:3000";
 export const rpId = new URL(ORIGIN).hostname;
 
-// shortcut: in-memory, lost on restart; store passkeys in a database, looked up by credential id.
-export const passkeys = new Map<string, Credential & { userId: string; name: string }>();
+// shortcut: in-memory, lost on restart; store the rows in a `passkey` table, looked up by `credentialID`.
+export const passkeys = new Map<string, Passkey & { name: string }>();
 
 // Challenges handed out and not used yet. The cookie is the client's to replay, so deleting from here is what makes
 // each challenge single-use. shortcut: abandoned challenges are never swept; use a store with a TTL.

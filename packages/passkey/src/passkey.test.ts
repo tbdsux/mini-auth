@@ -5,7 +5,7 @@ import { decodeCbor } from "./cbor.ts";
 import {
   authenticationOptions,
   type AuthenticationResponse,
-  type Credential,
+  type Passkey,
   registrationOptions,
   type RegistrationResponse,
   verifyAuthentication,
@@ -267,9 +267,9 @@ async function authenticator(alg: Alg) {
 async function registered(alg: Alg) {
   const device = await authenticator(alg);
   const { challenge } = registrationOptions({ rpId, rpName: "Example", user: { id: "user-1", name: "ada" } });
-  const credential = await verifyRegistration(await device.create(challenge), { challenge, origin, rpId });
+  const { passkey } = await verifyRegistration(await device.create(challenge), { challenge, origin, rpId });
 
-  return { device, credential };
+  return { device, passkey };
 }
 
 for (const [name, alg] of [
@@ -278,27 +278,32 @@ for (const [name, alg] of [
   ["EdDSA", -8],
 ] as const) {
   test(`${name}: register, then sign in twice`, async () => {
-    const { device, credential } = await registered(alg);
+    const { device, passkey } = await registered(alg);
 
-    assert.deepEqual({ ...credential, publicKey: typeof credential.publicKey }, {
-      credentialId: device.id,
+    assert.match(passkey.id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[\da-f]{4}-[\da-f]{12}$/);
+    assert.ok(Date.now() - passkey.createdAt.getTime() < 1000);
+    assert.deepEqual({ ...passkey, id: typeof passkey.id, publicKey: typeof passkey.publicKey, createdAt: "Date" }, {
+      id: "string",
+      credentialID: device.id,
       publicKey: "string",
-      algorithm: alg,
-      signCount: 0,
-      transports: ["internal", "hybrid"],
-      // No attestation: the options ask for none.
-    } satisfies Record<Exclude<keyof Credential, "attestation">, unknown>);
+      counter: 0,
+      deviceType: "singleDevice",
+      backedUp: false,
+      transports: "internal,hybrid",
+      aaguid: "00112233-4455-6677-8899-aabbccddeeff",
+      createdAt: "Date",
+    } satisfies Record<Exclude<keyof Passkey, "userId" | "name">, unknown>);
 
     // Persist and reload, as a database would.
-    const stored = JSON.parse(JSON.stringify(credential)) as Credential;
+    const stored: Passkey = JSON.parse(JSON.stringify({ ...passkey, userId: "user-1" }));
 
     for (const expectedCount of [1, 2]) {
-      const { challenge } = authenticationOptions({ rpId, allowCredentials: [{ id: stored.credentialId }] });
+      const { challenge } = authenticationOptions({ rpId, allowCredentials: [stored] });
       const response = await device.get(challenge);
 
-      stored.signCount = await verifyAuthentication(response, { challenge, origin, rpId }, stored);
+      stored.counter = await verifyAuthentication(response, { challenge, origin, rpId }, stored);
 
-      assert.equal(stored.signCount, expectedCount);
+      assert.equal(stored.counter, expectedCount);
     }
   });
 }
@@ -308,7 +313,11 @@ test("options carry a random challenge and the WebAuthn JSON shape", () => {
     rpId,
     rpName: "Example",
     user: { id: "user-1", name: "ada" },
-    excludeCredentials: [{ id: "abc", transports: ["usb"] }],
+    excludeCredentials: [
+      { credentialID: "abc", transports: "usb,,nfc" },
+      { credentialID: "def", transports: null },
+      { credentialID: "ghi" },
+    ],
   });
   const request = authenticationOptions({ rpId });
 
@@ -320,13 +329,21 @@ test("options carry a random challenge and the WebAuthn JSON shape", () => {
     creation.pubKeyCredParams.map((p) => p.alg),
     [-8, -7, -257],
   );
-  assert.deepEqual(creation.excludeCredentials, [{ type: "public-key", id: "abc", transports: ["usb"] }]);
+  assert.deepEqual(creation.excludeCredentials, [
+    { type: "public-key", id: "abc", transports: ["usb", "nfc"] },
+    { type: "public-key", id: "def", transports: [] },
+    { type: "public-key", id: "ghi", transports: [] },
+  ]);
   assert.equal(creation.attestation, "none");
   assert.equal(
     registrationOptions({ rpId, rpName: "x", user: { id: "x", name: "ada" }, attestation: "direct" }).attestation,
     "direct",
   );
   assert.deepEqual(request.allowCredentials, []);
+  assert.deepEqual(
+    authenticationOptions({ rpId, allowCredentials: [{ credentialID: "abc", transports: "" }] }).allowCredentials,
+    [{ type: "public-key", id: "abc", transports: [] }],
+  );
   assert.equal(request.userVerification, "required");
   assert.throws(() => registrationOptions({ rpId, rpName: "x", user: { id: "x".repeat(65), name: "ada" } }));
 });
@@ -347,6 +364,7 @@ describe("verifyRegistration rejects", () => {
     ["an empty credential id", { rawId: new Uint8Array() }, /credential id length/],
     ["a credential id over 1023 bytes", { rawId: new Uint8Array(1024) }, /credential id length/],
     ["bytes after the public key without the ED flag", { trailing: [0] }, /after the public key/],
+    ["a BS flag without the BE flag", { flags: 0x55 }, /not backup eligible/],
   ] as [string, Overrides, RegExp, object?][]) {
     test(name, async () => {
       const device = await authenticator(-7);
@@ -364,6 +382,18 @@ describe("verifyRegistration rejects", () => {
 
     await verifyRegistration(response, { ...expected, requireUserVerification: false });
   });
+
+  for (const [flags, deviceType, backedUp] of [
+    [0x4d, "multiDevice", false],
+    [0x5d, "multiDevice", true],
+  ] as const) {
+    test(`nothing for backup flags ${flags.toString(16)}: ${deviceType}, backed up ${backedUp}`, async () => {
+      const device = await authenticator(-7);
+      const { passkey } = await verifyRegistration(await device.create(challenge, { flags }), expected);
+
+      assert.deepEqual([passkey.deviceType, passkey.backedUp], [deviceType, backedUp]);
+    });
+  }
 
   test("CBOR maps with a duplicate key", () => {
     // {1: 1, 1: 2}
@@ -390,12 +420,13 @@ describe("verifyAuthentication rejects", () => {
     ["a missing UP flag", { flags: 0x04 }, /user not present/],
     ["a missing UV flag when required", { flags: 0x01 }, /user not verified/],
     ["a create() response", { type: "webauthn.create" }, /type is not webauthn.get/],
+    ["a BS flag without the BE flag", { flags: 0x15 }, /not backup eligible/],
   ] as [string, Overrides, RegExp, object?][]) {
     test(name, async () => {
-      const { device, credential } = await registered(-7);
+      const { device, passkey } = await registered(-7);
 
       await assert.rejects(
-        verifyAuthentication(await device.get(challenge, overrides), { ...expected, ...extra }, credential),
+        verifyAuthentication(await device.get(challenge, overrides), { ...expected, ...extra }, passkey),
         { name: "PasskeyError", message },
       );
     });
@@ -407,19 +438,19 @@ describe("verifyAuthentication rejects", () => {
     [5, 0],
   ]) {
     test(`a sign count regression (stored ${stored}, sent ${sent})`, async () => {
-      const { device, credential } = await registered(-8);
+      const { device, passkey } = await registered(-8);
       const response = await device.get(challenge, { counter: sent });
 
-      await assert.rejects(verifyAuthentication(response, expected, { ...credential, signCount: stored! }), {
+      await assert.rejects(verifyAuthentication(response, expected, { ...passkey, counter: stored! }), {
         message: /sign count/,
       });
     });
   }
 
   test("nothing when the authenticator has no counter (0 and 0)", async () => {
-    const { device, credential } = await registered(-8);
+    const { device, passkey } = await registered(-8);
 
-    assert.equal(await verifyAuthentication(await device.get(challenge, { counter: 0 }), expected, credential), 0);
+    assert.equal(await verifyAuthentication(await device.get(challenge, { counter: 0 }), expected, passkey), 0);
   });
 
   for (const [name, alg] of [
@@ -428,21 +459,21 @@ describe("verifyAuthentication rejects", () => {
     ["EdDSA", -8],
   ] as const) {
     test(`a ${name} signature from another key`, async () => {
-      const { credential } = await registered(alg);
+      const { passkey } = await registered(alg);
       const other = await authenticator(alg);
       const response = await other.get(challenge);
 
-      await assert.rejects(verifyAuthentication({ ...response, id: credential.credentialId }, expected, credential), {
+      await assert.rejects(verifyAuthentication({ ...response, id: passkey.credentialID }, expected, passkey), {
         message: /invalid signature/,
       });
     });
   }
 
   test("a response for another credential", async () => {
-    const { device, credential } = await registered(-8);
+    const { device, passkey } = await registered(-8);
     const response = await device.get(challenge);
 
-    await assert.rejects(verifyAuthentication({ ...response, id: "other" }, expected, credential), {
+    await assert.rejects(verifyAuthentication({ ...response, id: "other" }, expected, passkey), {
       message: /credential id/,
     });
   });
@@ -469,9 +500,9 @@ describe("packed attestation", () => {
   ] as const) {
     test(`${name} self attestation`, async () => {
       const device = await authenticator(alg);
-      const credential = await verifyRegistration(await device.create(challenge, { packed: {} }), expected);
+      const { attestation } = await verifyRegistration(await device.create(challenge, { packed: {} }), expected);
 
-      assert.deepEqual(credential.attestation, { fmt: "packed", aaguid: uuid, x5c: [] });
+      assert.deepEqual(attestation, { fmt: "packed", aaguid: uuid, x5c: [] });
     });
   }
 
@@ -482,9 +513,10 @@ describe("packed attestation", () => {
       // Only the first certificate is the attestation certificate; the rest of the chain may be CAs.
       const x5c = [leaf, caCertificate];
       const response = await device.create(challenge, { packed: { key: attestationKeys.privateKey, x5c } });
-      const credential = await verifyRegistration(response, expected);
+      const { passkey, attestation } = await verifyRegistration(response, expected);
 
-      assert.deepEqual(credential.attestation, { fmt: "packed", aaguid: uuid, x5c: x5c.map(b64) });
+      assert.deepEqual(attestation, { fmt: "packed", aaguid: uuid, x5c: x5c.map(b64) });
+      assert.equal(passkey.aaguid, uuid);
     }
 
     // The hand-built certificates are real X.509: Node (OpenSSL) reads them.

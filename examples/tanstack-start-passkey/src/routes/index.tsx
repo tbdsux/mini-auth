@@ -47,9 +47,9 @@ const finishRegistration = createServerFn({ method: "POST" })
 
     if (!pending || !openChallenges.delete(pending.challenge)) throw new Error("Registration expired, try again");
 
-    const credential = await verifyRegistration(data, { challenge: pending.challenge, origin: ORIGIN, rpId });
+    const { passkey } = await verifyRegistration(data, { challenge: pending.challenge, origin: ORIGIN, rpId });
 
-    passkeys.set(credential.credentialId, { ...credential, userId: pending.userId, name: pending.name });
+    passkeys.set(passkey.credentialID, { ...passkey, userId: pending.userId, name: pending.name });
     await writeCookie(session, { name: pending.name });
   });
 
@@ -75,11 +75,7 @@ const finishSignIn = createServerFn({ method: "POST" })
       throw new Error("Unknown passkey or expired sign-in, try again");
     }
 
-    passkey.signCount = await verifyAuthentication(
-      data,
-      { challenge: pending.challenge, origin: ORIGIN, rpId },
-      passkey,
-    );
+    passkey.counter = await verifyAuthentication(data, { challenge: pending.challenge, origin: ORIGIN, rpId }, passkey);
     await writeCookie(session, { name: passkey.name });
   });
 

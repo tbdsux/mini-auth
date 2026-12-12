@@ -11,10 +11,40 @@ export class PasskeyError extends Error {
 
 export type UserVerification = "required" | "preferred" | "discouraged";
 
-export interface CredentialDescriptor {
-  /** base64url credential id. */
+/**
+ * A row of Better Auth's `passkey` table. `verifyRegistration` builds every field but `userId` and `name`, which the
+ * app adds. Only the layout is Better Auth's: `publicKey` is this library's base64url COSE key.
+ */
+export interface Passkey {
   id: string;
-  transports?: string[];
+  name?: string | null;
+  /** base64url COSE public key; it holds the algorithm. */
+  publicKey: string;
+  userId: string;
+  /** base64url credential id, what a sign-in response's `id` is looked up by. */
+  credentialID: string;
+  /** The authenticator's sign count. */
+  counter: number;
+  /** `"multiDevice"` when the passkey can be synced or backed up (the BE flag), else `"singleDevice"`. */
+  deviceType: "singleDevice" | "multiDevice";
+  /** Whether the passkey is backed up right now (the BS flag). */
+  backedUp: boolean;
+  /** Comma-separated, e.g. `"internal,hybrid"`. */
+  transports?: string | null;
+  createdAt?: Date | null;
+  /** The authenticator model's UUID; all zeros when it does not say. */
+  aaguid?: string | null;
+}
+
+/** What `verifyRegistration` returns. */
+export interface Registration {
+  /** The new `passkey` row: add `userId` and `name`, then insert it. */
+  passkey: Omit<Passkey, "userId" | "name"> & { transports: string; createdAt: Date; aaguid: string };
+  /**
+   * Only for a `packed` attestation: its signature and certificate fields are checked, its trust is not (see the README).
+   * `aaguid` is the authenticator model's UUID; `x5c` holds the base64url DER certificates, empty for self attestation.
+   */
+  attestation?: { fmt: "packed"; aaguid: string; x5c: string[] };
 }
 
 export interface RegistrationOptionsInput {
@@ -22,8 +52,8 @@ export interface RegistrationOptionsInput {
   rpName: string;
   /** `id` is your stable user id (at most 64 bytes, no personal data); it is sent as its UTF-8 bytes. */
   user: { id: string; name: string; displayName?: string };
-  /** The user's existing credentials, so the same authenticator is not registered twice. */
-  excludeCredentials?: CredentialDescriptor[];
+  /** The user's existing passkeys, so the same authenticator is not registered twice. */
+  excludeCredentials?: Pick<Passkey, "credentialID" | "transports">[];
   /** Defaults to `"required"`; anything else needs `requireUserVerification: false` when verifying. */
   userVerification?: UserVerification;
   /** Milliseconds. */
@@ -47,7 +77,7 @@ export interface CreationOptionsJSON {
 export interface AuthenticationOptionsInput {
   rpId: string;
   /** Leave empty for discoverable credentials (the browser lists the user's passkeys). */
-  allowCredentials?: CredentialDescriptor[];
+  allowCredentials?: Pick<Passkey, "credentialID" | "transports">[];
   /** Defaults to `"required"`; anything else needs `requireUserVerification: false` when verifying. */
   userVerification?: UserVerification;
   /** Milliseconds. */
@@ -87,30 +117,13 @@ export interface Expected {
   requireUserVerification?: boolean;
 }
 
-/** What to store after registration. Every field is JSON-safe. */
-export interface Credential {
-  /** base64url credential id. */
-  credentialId: string;
-  /** base64url COSE public key. */
-  publicKey: string;
-  /** COSE algorithm: -7 (ES256), -257 (RS256) or -8 (EdDSA). */
-  algorithm: number;
-  signCount: number;
-  transports: string[];
-  /**
-   * Only for a `packed` attestation: its signature and certificate fields are checked, its trust is not (see the README).
-   * `aaguid` is the authenticator model's UUID; `x5c` holds the base64url DER certificates, empty for self attestation.
-   */
-  attestation?: { fmt: "packed"; aaguid: string; x5c: string[] };
-}
-
-export type StoredCredential = Pick<Credential, "credentialId" | "publicKey" | "signCount">;
-
 const ES256 = -7;
 const RS256 = -257;
 const EDDSA = -8;
 const UP = 0x01;
 const UV = 0x04;
+const BE = 0x08;
+const BS = 0x10;
 const AT = 0x40;
 const ED = 0x80;
 // OIDs as hex DER contents: 2.5.29.19 basicConstraints and 1.3.6.1.4.1.45724.1.1.4 id-fido-gen-ce-aaguid.
@@ -157,11 +170,11 @@ export function authenticationOptions(input: AuthenticationOptionsInput): Reques
 }
 
 /**
- * Verifies a registration and returns the credential to store.
+ * Verifies a registration and returns the `passkey` row to store.
  * Accepts the `none` and `packed` attestation formats. A packed statement is verified, but whether its certificate
- * chains to a trusted root is left to you: see `Credential.attestation`.
+ * chains to a trusted root is left to you: see `Registration.attestation`.
  */
-export async function verifyRegistration(response: RegistrationResponse, expected: Expected): Promise<Credential> {
+export async function verifyRegistration(response: RegistrationResponse, expected: Expected): Promise<Registration> {
   if (response?.type !== "public-key") throw new PasskeyError("not a public-key credential");
 
   const clientData = await checkClientData(response.response?.clientDataJSON, "webauthn.create", expected);
@@ -200,57 +213,61 @@ export async function verifyRegistration(response: RegistrationResponse, expecte
   // Only extensions may follow the public key, and only when the ED flag says so.
   if (!(flags & ED) && keyEnd !== authData.length) throw new PasskeyError("unexpected bytes after the public key");
 
-  const credentialId = base64UrlEncode(authData.subarray(55, idEnd));
+  const credentialID = base64UrlEncode(authData.subarray(55, idEnd));
   const publicKey = authData.slice(idEnd, keyEnd);
 
-  if (credentialId !== response.id) throw new PasskeyError("credential id does not match authData");
+  if (credentialID !== response.id) throw new PasskeyError("credential id does not match authData");
 
   const { key, algorithm } = await importCoseKey(publicKey);
   const transports = response.response.transports;
+  // As a UUID, the form the FIDO Metadata Service uses.
+  const aaguid = hex(authData.subarray(37, 53)).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 
-  const credential: Credential = {
-    credentialId,
-    publicKey: base64UrlEncode(publicKey),
-    algorithm,
-    signCount,
-    transports: Array.isArray(transports) ? transports.filter((t) => typeof t === "string") : [],
+  const registration: Registration = {
+    passkey: {
+      id: crypto.randomUUID(),
+      credentialID,
+      publicKey: base64UrlEncode(publicKey),
+      counter: signCount,
+      deviceType: flags & BE ? "multiDevice" : "singleDevice",
+      backedUp: Boolean(flags & BS),
+      transports: Array.isArray(transports) ? transports.filter((t) => typeof t === "string").join(",") : "",
+      aaguid,
+      createdAt: new Date(),
+    },
   };
 
   if (fmt === "packed") {
-    const x5c = await verifyPacked(attStmt, authData, clientData, key, algorithm);
-    // As a UUID, the form the FIDO Metadata Service uses.
-    const aaguid = hex(authData.subarray(37, 53)).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
-
-    credential.attestation = { fmt, aaguid, x5c };
+    registration.attestation = { fmt, aaguid, x5c: await verifyPacked(attStmt, authData, clientData, key, algorithm) };
   }
 
-  return credential;
+  return registration;
 }
 
 /**
- * Verifies an authentication against the stored credential whose id is `response.id`.
- * Returns the new sign count to store.
+ * Verifies an authentication against the stored passkey whose `credentialID` is `response.id`.
+ * Returns the new `counter` to store.
  */
 export async function verifyAuthentication(
   response: AuthenticationResponse,
   expected: Expected,
-  credential: StoredCredential,
+  passkey: Pick<Passkey, "credentialID" | "publicKey" | "counter">,
 ): Promise<number> {
   if (response?.type !== "public-key") throw new PasskeyError("not a public-key credential");
 
-  if (response.id !== credential.credentialId) throw new PasskeyError("credential id does not match");
+  if (response.id !== passkey.credentialID) throw new PasskeyError("credential id does not match");
 
   const clientData = await checkClientData(response.response?.clientDataJSON, "webauthn.get", expected);
   const authData = decode(response.response.authenticatorData, "authenticatorData");
   const { signCount } = await checkAuthData(authData, expected);
-  const { key, algorithm } = await importCoseKey(decode(credential.publicKey, "publicKey"));
+  const { key, algorithm } = await importCoseKey(decode(passkey.publicKey, "publicKey"));
   const signature = decode(response.response.signature, "signature");
   const data = new Uint8Array([...authData, ...(await sha256(clientData))]);
 
   if (!(await verifySignature(key, algorithm, signature, data))) throw new PasskeyError("invalid signature");
 
   // Authenticators without a counter (most synced passkeys) always send 0.
-  if ((signCount || credential.signCount) && signCount <= credential.signCount) {
+  if ((signCount || passkey.counter) && signCount <= passkey.counter) {
     throw new PasskeyError("sign count did not increase, the authenticator may be cloned");
   }
 
@@ -292,6 +309,8 @@ async function checkAuthData(authData: Uint8Array, expected: Expected): Promise<
   if (!(flags & UP)) throw new PasskeyError("user not present");
 
   if ((expected.requireUserVerification ?? true) && !(flags & UV)) throw new PasskeyError("user not verified");
+
+  if (flags & BS && !(flags & BE)) throw new PasskeyError("backed up but not backup eligible");
 
   return { flags, signCount: new DataView(authData.buffer, authData.byteOffset).getUint32(33) };
 }
@@ -489,8 +508,14 @@ function derToRaw(der: Uint8Array): Uint8Array<ArrayBuffer> {
   return raw;
 }
 
-function descriptors(list: CredentialDescriptor[] = []): CreationOptionsJSON["excludeCredentials"] {
-  return list.map(({ id, transports }) => ({ type: "public-key" as const, id, transports }));
+function descriptors(
+  list: Pick<Passkey, "credentialID" | "transports">[] = [],
+): CreationOptionsJSON["excludeCredentials"] {
+  return list.map(({ credentialID, transports }) => ({
+    type: "public-key" as const,
+    id: credentialID,
+    transports: (transports ?? "").split(",").filter(Boolean),
+  }));
 }
 
 function cbor(bytes: Uint8Array<ArrayBuffer>, start: number): { value: CborValue; end: number } {
