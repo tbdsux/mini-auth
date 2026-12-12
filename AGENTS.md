@@ -7,7 +7,7 @@ Monorepo of small, zero-dependency auth libraries for Node 24+ and edge runtimes
 - `packages/passkey`: WebAuthn (passkey) relying-party verification.
 - `packages/jwt`: JWT sign / verify and remote JWKS.
 - `packages/session`: stateless encrypted session cookies.
-- `packages/password`: PBKDF2 password hashing via Web Crypto, and breached-password checks (Have I Been Pwned).
+- `packages/password`: PBKDF2 (Web Crypto) and scrypt (pure TypeScript) password hashing, and breached-password checks (Have I Been Pwned).
 - `packages/magic-link`: single-use, expiring login tokens for magic links and email codes.
 - `packages/csrf`: CSRF protection from the `Sec-Fetch-Site` and `Origin` headers, no tokens.
 - `packages/oidc-provider`: OpenID Connect provider (authorization server).

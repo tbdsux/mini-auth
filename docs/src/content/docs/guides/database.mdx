@@ -22,7 +22,7 @@ The libraries never touch your database, but what they hand you are rows of [Bet
 
 Each row a library builds has its own `id` (`crypto.randomUUID()`, as Better Auth uses text ids) and its timestamps. You add what only your app knows: `userId` (`referenceId` for API keys) and a `name` where the table has one. Each package's page shows its queries; the stores the libraries leave to you are [below](#stores).
 
-**Only the layout is Better Auth's.** The values are these libraries': PBKDF2 password hashes, tokens and codes stored only as SHA-256 hashes, base64url passkey keys. Better Auth can't read rows these libraries write, and they can't read its rows. API key hashes are the exception: both use unpadded base64url SHA-256.
+**Only the layout is Better Auth's.** The values are these libraries': PBKDF2 or scrypt password hashes in a PHC string, tokens and codes stored only as SHA-256 hashes, base64url passkey keys. Better Auth can't read rows these libraries write, and they can't read its rows. API key hashes are the exception: both use unpadded base64url SHA-256.
 
 Where this schema differs from Better Auth's on purpose:
 
