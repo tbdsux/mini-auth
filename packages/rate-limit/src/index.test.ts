@@ -26,13 +26,21 @@ test("allows `limit` calls, then blocks until the window ends", async (t) => {
   assert.deepEqual(await limiter.consume("a"), { allowed: true, remaining: 2, resetAt: T + 120, retryAfter: 0 });
 });
 
-test("windows end on a whole second, never early", async (t) => {
+test("resetAt and retryAfter round up to a whole second, never early", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: T * 1000 + 500 });
 
   const limiter = rateLimit({ limit: 1, window: 60, store: memoryStore() });
 
+  // The window ends at T + 60.5.
   assert.equal((await limiter.consume("a")).resetAt, T + 61);
-  assert.equal((await limiter.consume("a")).retryAfter, 61);
+
+  const { retryAfter } = await limiter.consume("a");
+
+  assert.equal(retryAfter, 60);
+
+  t.mock.timers.tick(retryAfter * 1000);
+
+  assert.equal((await limiter.consume("a")).allowed, true);
 });
 
 test("keys are counted separately, and reset clears one", async () => {
@@ -55,17 +63,25 @@ test("the memory store drops expired keys once it holds 1000", async (t) => {
   const deleted = t.mock.method(Map.prototype, "delete");
   const sweptOld = () => deleted.mock.calls.filter((call) => String(call.arguments[0]).startsWith("old:")).length;
 
-  for (let i = 0; i < 999; i++) await store.increment(`old:${i}`, T + 60);
+  for (let i = 0; i < 999; i++) await store.increment(`old:${i}`, Date.now(), 60_000);
 
-  await store.increment("live", T + 600);
+  await store.increment("live", Date.now(), 600_000);
 
   t.mock.timers.tick(61_000);
 
   assert.equal(sweptOld(), 0);
   // The map holds 1000 keys, so this increment sweeps the 999 expired ones first.
-  assert.deepEqual(await store.increment("new", T + 121), { count: 1, expiresAt: T + 121 });
+  assert.deepEqual(await store.increment("new", Date.now(), 60_000), { count: 1, lastRequest: T * 1000 + 61_000 });
   assert.equal(sweptOld(), 999);
-  assert.deepEqual(await store.increment("live", T + 121), { count: 2, expiresAt: T + 600 });
+  assert.deepEqual(await store.increment("live", Date.now(), 600_000), { count: 2, lastRequest: T * 1000 });
+});
+
+test("a window ends exactly `window` milliseconds after it started", () => {
+  const store = memoryStore();
+
+  assert.deepEqual(store.increment("a", 1000, 500), { count: 1, lastRequest: 1000 });
+  assert.deepEqual(store.increment("a", 1499, 500), { count: 2, lastRequest: 1000 });
+  assert.deepEqual(store.increment("a", 1500, 500), { count: 1, lastRequest: 1500 });
 });
 
 test("rejects a bad limit or window", () => {

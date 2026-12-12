@@ -1,12 +1,15 @@
 type Awaitable<T> = T | Promise<T>;
 
-/** Persistence for counts. Times are in seconds since the epoch. */
+/**
+ * Persistence for counts: one record per key, shaped like a row of Better Auth's `rateLimit` table. Times are
+ * milliseconds since the epoch.
+ */
 export interface RateLimitStore {
   /**
-   * Adds 1 to `key`'s count in one atomic step. A missing or expired key starts again at 1, expiring at
-   * `expiresAt`. Returns the count and its expiry.
+   * Adds 1 to `key`'s count in one atomic step. A missing key, or one whose window started `window` or more ago,
+   * starts again at 1 with `lastRequest` set to `now`. Returns the count and when its window started.
    */
-  increment(key: string, expiresAt: number): Awaitable<{ count: number; expiresAt: number }>;
+  increment(key: string, now: number, window: number): Awaitable<{ count: number; lastRequest: number }>;
   delete(key: string): Awaitable<void>;
 }
 
@@ -43,17 +46,18 @@ export function rateLimit({ limit, window, store }: RateLimitOptions): RateLimit
 
   return {
     async consume(key) {
-      const now = Date.now() / 1000;
-      // Whole seconds, as Redis's EXPIREAT needs; rounded up so a window is never shorter than asked.
-      const { count, expiresAt } = await store.increment(key, Math.ceil(now + window));
+      const now = Date.now();
+      const { count, lastRequest } = await store.increment(key, now, window * 1000);
+      const end = lastRequest + window * 1000;
       const allowed = count <= limit;
 
       return {
         allowed,
         remaining: Math.max(0, limit - count),
-        resetAt: expiresAt,
+        // Rounded up to whole seconds, so a client that waits until then is let back in.
+        resetAt: Math.ceil(end / 1000),
         // Clamped in case the store's clock runs ahead of this one.
-        retryAfter: allowed ? 0 : Math.max(0, Math.ceil(expiresAt - now)),
+        retryAfter: allowed ? 0 : Math.max(0, Math.ceil((end - now) / 1000)),
       };
     },
     async reset(key) {
@@ -65,29 +69,28 @@ export function rateLimit({ limit, window, store }: RateLimitOptions): RateLimit
 /** Keeps counts in a Map in this process's memory. */
 export function memoryStore(): RateLimitStore {
   // shortcut: one process's memory, lost on restart and not shared; with several instances use a shared store (Redis, SQL).
-  const entries = new Map<string, { count: number; expiresAt: number }>();
+  // `end` is kept for the sweep: limiters with different windows can share one store.
+  const entries = new Map<string, { count: number; lastRequest: number; end: number }>();
   let sweepAt = 1000;
 
   return {
-    increment(key, expiresAt) {
-      const now = Date.now() / 1000;
-
+    increment(key, now, window) {
       // Drop expired keys each time the map doubles: memory stays within twice the live keys, at O(1) amortized.
       if (entries.size >= sweepAt) {
-        for (const [k, entry] of entries) if (entry.expiresAt <= now) entries.delete(k);
+        for (const [k, entry] of entries) if (entry.end <= now) entries.delete(k);
 
         sweepAt = Math.max(1000, entries.size * 2);
       }
 
       const entry = entries.get(key);
       const next =
-        entry && entry.expiresAt > now
-          ? { count: entry.count + 1, expiresAt: entry.expiresAt }
-          : { count: 1, expiresAt };
+        entry && now - entry.lastRequest < window
+          ? { ...entry, count: entry.count + 1 }
+          : { count: 1, lastRequest: now, end: now + window };
 
       entries.set(key, next);
 
-      return next;
+      return { count: next.count, lastRequest: next.lastRequest };
     },
     delete(key) {
       entries.delete(key);
