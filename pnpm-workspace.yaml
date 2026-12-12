@@ -6,6 +6,8 @@ packages:
 # A plain version range (not just `workspace:*`) resolves to the local package when its version matches.
 linkWorkspacePackages: true
 
-# workerd (via miniflare, for edge tests) works without its postinstall script, so it is not allowed to run.
+# workerd (via miniflare, for edge tests) and esbuild (via wrangler, for the docs deploy) work without their
+# postinstall scripts, so they are not allowed to run.
 allowBuilds:
+  esbuild: false
   workerd: false
