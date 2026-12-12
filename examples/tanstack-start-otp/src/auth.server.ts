@@ -2,10 +2,7 @@ import { appendResponseHeader, getRequestHeader } from "@tanstack/react-start/se
 import { createSession, type Session } from "@tbdhdev/auth-session";
 
 // shortcut: in-memory, lost on restart; store users in a database, with the TOTP secret encrypted at rest.
-export const users = new Map<
-  string,
-  { secret: string; lastStep: number; recoveryHashes: string[]; failures: number }
->();
+export const users = new Map<string, { secret: string; lastStep: number; backupCodes: string; failures: number }>();
 
 // shortcut: without SESSION_SECRET a random one per process signs everyone out on restart; always set it in production.
 const secrets = [process.env.SESSION_SECRET || crypto.randomUUID() + crypto.randomUUID()];

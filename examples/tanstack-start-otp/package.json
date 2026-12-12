@@ -12,7 +12,6 @@
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-start": "^1.169.7",
     "@tbdhdev/auth-otp": "workspace:*",
-    "@tbdhdev/auth-password": "workspace:*",
     "@tbdhdev/auth-session": "workspace:*",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

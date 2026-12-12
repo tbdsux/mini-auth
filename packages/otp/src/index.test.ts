@@ -5,8 +5,10 @@ import {
   base32Encode,
   generateRecoveryCodes,
   generateSecret,
+  hashRecoveryCodes,
   hotp,
   otpauthUri,
+  redeemRecoveryCode,
   totp,
   verifyTotp,
 } from "./index.ts";
@@ -102,4 +104,24 @@ test("generateRecoveryCodes returns distinct readable codes", () => {
   assert.equal(new Set(codes).size, 8);
 
   for (const code of codes) assert.match(code, /^[0-9a-hjkmnp-tv-z]{5}-[0-9a-hjkmnp-tv-z]{5}$/);
+});
+
+test("redeemRecoveryCode accepts each hashed code once", async () => {
+  const codes = generateRecoveryCodes(3);
+  const backupCodes = await hashRecoveryCodes(codes);
+  const hashes: string[] = JSON.parse(backupCodes);
+
+  assert.equal(hashes.length, 3);
+
+  for (const stored of hashes) assert.match(stored, /^\$pbkdf2-sha512\$/);
+
+  const remaining = await redeemRecoveryCode(` ${codes[1]?.toUpperCase()} `, backupCodes);
+
+  assert.deepEqual(JSON.parse(remaining ?? "null"), [hashes[0], hashes[2]]);
+  assert.equal(await redeemRecoveryCode(codes[1] ?? "", remaining ?? ""), null, "used once");
+  assert.equal(await redeemRecoveryCode("00000-00000", backupCodes), null);
+
+  for (const malformed of ["", "not json", "{}", '"x"', "[1]", "null"]) {
+    assert.equal(await redeemRecoveryCode(codes[0] ?? "", malformed), null, malformed);
+  }
 });

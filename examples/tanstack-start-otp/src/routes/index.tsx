@@ -1,7 +1,13 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { generateRecoveryCodes, generateSecret, otpauthUri, verifyTotp } from "@tbdhdev/auth-otp";
-import { hash, verify } from "@tbdhdev/auth-password";
+import {
+  generateRecoveryCodes,
+  generateSecret,
+  hashRecoveryCodes,
+  otpauthUri,
+  redeemRecoveryCode,
+  verifyTotp,
+} from "@tbdhdev/auth-otp";
 import QRCode from "qrcode";
 import { useState } from "react";
 import { clearCookie, enrol, readCookie, session, users, writeCookie } from "../auth.server";
@@ -38,12 +44,12 @@ const finishEnrol = createServerFn({ method: "POST" })
 
     // Shown once; only their hashes are kept, like passwords.
     const recoveryCodes = generateRecoveryCodes();
-    const recoveryHashes = await Promise.all(recoveryCodes.map((recoveryCode) => hash(recoveryCode)));
+    const backupCodes = await hashRecoveryCodes(recoveryCodes);
 
     // Checked after the last await, right before saving, so two people can't both claim the name.
     if (users.has(pending.name)) throw new Error("That name is taken");
 
-    users.set(pending.name, { secret: pending.secret, lastStep: step, recoveryHashes, failures: 0 });
+    users.set(pending.name, { secret: pending.secret, lastStep: step, backupCodes, failures: 0 });
     clearCookie(enrol);
     await writeCookie(session, { name: pending.name });
 
@@ -53,7 +59,7 @@ const finishEnrol = createServerFn({ method: "POST" })
 const signIn = createServerFn({ method: "POST" })
   .validator((input: { name: string; code: string }) => ({
     name: String(input.name).trim(),
-    code: String(input.code).trim().toLowerCase(),
+    code: String(input.code).trim(),
   }))
   .handler(async ({ data: { name, code } }) => {
     const user = users.get(name);
@@ -69,20 +75,14 @@ const signIn = createServerFn({ method: "POST" })
     let ok = false;
 
     if (code.includes("-")) {
-      // A recovery code: find its hash and delete it, so each works once.
-      // Loop over a copy: a parallel request may remove codes from the list while this one awaits.
-      for (const recoveryHash of user.recoveryHashes.slice()) {
-        if (!(await verify(code, recoveryHash))) continue;
+      // A recovery code: save the codes left without it, so each works once.
+      const before = user.backupCodes;
+      const backupCodes = await redeemRecoveryCode(code, before);
 
-        // Delete by value after the await: a parallel request may have used (and removed) this code already.
-        const index = user.recoveryHashes.indexOf(recoveryHash);
-
-        if (index !== -1) {
-          user.recoveryHashes.splice(index, 1);
-          ok = true;
-        }
-
-        break;
+      // Compare-and-swap: a parallel request may have used a code (maybe this one) while this one awaited.
+      if (backupCodes !== null && user.backupCodes === before) {
+        user.backupCodes = backupCodes;
+        ok = true;
       }
     } else {
       const step = await verifyTotp(code, user.secret);

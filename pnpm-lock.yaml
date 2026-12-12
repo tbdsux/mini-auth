@@ -452,9 +452,6 @@ importers:
       '@tbdhdev/auth-otp':
         specifier: workspace:*
         version: link:../../packages/otp
-      '@tbdhdev/auth-password':
-        specifier: workspace:*
-        version: link:../../packages/password
       '@tbdhdev/auth-session':
         specifier: workspace:*
         version: link:../../packages/session

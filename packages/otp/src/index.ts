@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "@tbdhdev/auth-core";
+import { hash, verify } from "../../password/src/index.ts";
 
 export type Algorithm = "SHA-1" | "SHA-256" | "SHA-512";
 
@@ -180,7 +181,7 @@ export function otpauthUri(options: OtpauthUriOptions): string {
 
 /**
  * Random single-use recovery codes like "7k2mq-x9d4f" (50 bits each).
- * Store only a hash of each (they are as strong as a password) and delete a code once used.
+ * Show them once and store only `hashRecoveryCodes(codes)`: they are as strong as a password.
  */
 export function generateRecoveryCodes(count = 10): string[] {
   return Array.from({ length: count }, () => {
@@ -189,4 +190,35 @@ export function generateRecoveryCodes(count = 10): string[] {
 
     return `${chars.slice(0, 5)}-${chars.slice(5)}`;
   });
+}
+
+/** The `backupCodes` value for Better Auth's `twoFactor` table: a JSON array with a PBKDF2 hash of each code. */
+export async function hashRecoveryCodes(codes: string[]): Promise<string> {
+  return JSON.stringify(await Promise.all(codes.map((code) => hash(code.trim().toLowerCase()))));
+}
+
+/**
+ * Checks a recovery code (trimmed, any case) against `backupCodes` from `hashRecoveryCodes`. Returns the new
+ * `backupCodes` without the matched code, or null when none matches or `backupCodes` is malformed. Save it only where
+ * the stored value is still `backupCodes`, so two uses of one code can't both succeed.
+ */
+export async function redeemRecoveryCode(code: string, backupCodes: string): Promise<string | null> {
+  let hashes: unknown;
+
+  try {
+    hashes = JSON.parse(backupCodes);
+  } catch {
+    return null;
+  }
+
+  if (!Array.isArray(hashes) || !hashes.every((stored) => typeof stored === "string")) return null;
+
+  const normalized = code.trim().toLowerCase();
+  // Check every hash, so timing does not reveal which code matched.
+  const matches = await Promise.all(hashes.map((stored: string) => verify(normalized, stored)));
+  const index = matches.indexOf(true);
+
+  if (index === -1) return null;
+
+  return JSON.stringify(hashes.toSpliced(index, 1));
 }

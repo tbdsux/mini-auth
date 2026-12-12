@@ -1,6 +1,6 @@
 # tanstack-start-otp
 
-[@tbdhdev/auth-otp](../../packages/otp) in a TanStack Start app: set up an authenticator app with a QR code, sign in with its 6-digit codes, and fall back to recovery codes. [@tbdhdev/auth-password](../../packages/password) hashes the recovery codes and [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
+[@tbdhdev/auth-otp](../../packages/otp) in a TanStack Start app: set up an authenticator app with a QR code, sign in with its 6-digit codes, and fall back to recovery codes. [@tbdhdev/auth-session](../../packages/session) keeps you signed in.
 
 ## Run
 
@@ -38,5 +38,5 @@ A code you've already used is refused, so a stolen code can't be replayed. After
 
 ## Where to look
 
-- [src/routes/index.tsx](src/routes/index.tsx): `generateSecret` and `otpauthUri` for setup, `verifyTotp` with the last accepted step to stop replays, and `generateRecoveryCodes` stored as `@tbdhdev/auth-password` hashes.
+- [src/routes/index.tsx](src/routes/index.tsx): `generateSecret` and `otpauthUri` for setup, `verifyTotp` with the last accepted step to stop replays, `generateRecoveryCodes` stored with `hashRecoveryCodes`, and `redeemRecoveryCode` with a compare-and-swap so each code works once.
 - [src/auth.server.ts](src/auth.server.ts): the user store and cookie helpers (server only).
