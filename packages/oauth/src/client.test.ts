@@ -356,6 +356,11 @@ test("refresh rejects an id_token from a different issuer", async () => {
       ?.iss,
     "https://b.test",
   );
+
+  // A check that declares no parameters is still a check, not an empty list.
+  const any = new OAuth2Client({ ...client.options, idTokenIssuers: (...args) => args[0] === "https://b.test" });
+
+  assert.equal((await any.refresh("rt")).idTokenClaims?.iss, "https://b.test");
 });
 
 test("createAuthFetch normalizes origins and accepts expiresAt restored from JSON", async () => {

@@ -272,7 +272,9 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   verifyIdToken(idToken: string, options: { nonce?: string } = {}): Promise<Claims> {
     const { issuer, clientId, idTokenIssuers = issuer ? [issuer] : [] } = this.options;
 
-    if (!idTokenIssuers.length) return Promise.reject(new Error("Set `issuer` to verify id_tokens"));
+    // Only an array can be empty: a function's `length` is its parameter count.
+    if (Array.isArray(idTokenIssuers) && !idTokenIssuers.length)
+      return Promise.reject(new Error("Set `issuer` to verify id_tokens"));
 
     return checkIdToken(idToken, {
       isIssuer: Array.isArray(idTokenIssuers) ? (iss) => idTokenIssuers.includes(iss) : idTokenIssuers,
