@@ -19,7 +19,7 @@ Packages use `packages/core` (package name `@tbdhdev/auth-core`) as a `"@tbdhdev
 
 `examples/<framework>-<library>` holds one demo app per library (Express, Hono, Next.js, TanStack Start); `examples/hono-identity-provider` combines several. They import each package's `dist`, so run `pnpm build` first; they have a `typecheck` script but no `check`, so `pnpm check` only formats and lints them.
 
-Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
+Library code (`packages/*/src/`, except tests) must use only web-standard APIs: no `node:` imports, `Buffer` or `process`. `tsconfig.lib.json` type-checks it without Node types to enforce this; tests use `tsconfig.test.json`. `tsconfig.json` only references both, so editors give each file the right config (tsdown is pointed at `tsconfig.lib.json`). Fetches use `redirect: "manual"`, never `"error"` (Cloudflare Workers rejects it).
 
 ## Commands
 

@@ -1,21 +1,5 @@
 {
-  "compilerOptions": {
-    "target": "es2024",
-    "module": "nodenext",
-    // Library code may only use web-standard APIs (no Node types), so it runs on edge runtimes.
-    "lib": ["es2024", "webworker"],
-    "types": [],
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true,
-    "rewriteRelativeImportExtensions": true,
-    "isolatedDeclarations": true,
-    "declaration": true,
-    "skipLibCheck": true,
-    "noEmit": true
-  },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  // Editors open this file: library sources resolve to tsconfig.lib.json (no Node types), tests to tsconfig.test.json.
+  "files": [],
+  "references": [{ "path": "./tsconfig.lib.json" }, { "path": "./tsconfig.test.json" }]
 }

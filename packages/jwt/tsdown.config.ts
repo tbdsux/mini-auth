@@ -5,5 +5,6 @@ export default defineConfig({
   // Web-standard APIs only, so the same build runs on Node, Deno, Bun and edge runtimes.
   platform: "neutral",
   target: "es2022",
+  tsconfig: "tsconfig.lib.json",
   dts: true,
 });

@@ -1,6 +1,6 @@
 {
   // Tests run on Node and may use its APIs.
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.lib.json",
   "compilerOptions": {
     "lib": ["es2024", "dom"],
     "types": ["node"]
