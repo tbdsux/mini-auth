@@ -92,6 +92,8 @@ if (updated.length === 0) throw new Error("Try again");
 
 In SQL: `UPDATE twoFactor SET backupCodes = $new WHERE id = $id AND backupCodes = $old`, and sign in only if it updated a row.
 
+Rate-limit these attempts too, before calling `redeemRecoveryCode`: each one checks the code against every stored hash, 100,000 PBKDF2 iterations apiece, so ten codes cost a million iterations of CPU time. On Cloudflare Workers that counts against the request's CPU limit.
+
 ## API
 
 - `generateSecret(bytes = 20): string`: a random base32 secret from `crypto.getRandomValues`. `bytes` must be a positive integer, or it throws.
