@@ -1,6 +1,6 @@
 {
   "name": "@tbdhdev/auth-csrf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency CSRF protection from Fetch Metadata and Origin headers, for Node 24+ and edge runtimes",
   "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/csrf",
   "license": "MIT",

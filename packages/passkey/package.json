@@ -1,6 +1,6 @@
 {
   "name": "@tbdhdev/auth-passkey",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency WebAuthn (passkey) relying-party verification for Node 24+ and edge runtimes",
   "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/passkey",
   "license": "MIT",

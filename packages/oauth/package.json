@@ -1,6 +1,6 @@
 {
   "name": "@tbdhdev/auth-oauth",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Opinionated, zero-dependency OAuth2 client for Node 24+ and edge runtimes",
   "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/oauth",
   "license": "MIT",

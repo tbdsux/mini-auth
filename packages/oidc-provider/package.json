@@ -1,6 +1,6 @@
 {
   "name": "@tbdhdev/auth-oidc-provider",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Minimal, storage-agnostic OpenID Connect provider for Node 24+ and edge runtimes",
   "homepage": "https://github.com/tbdsux/mini-auth/tree/main/packages/oidc-provider",
   "license": "MIT",
