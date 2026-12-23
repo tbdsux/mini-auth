@@ -34,6 +34,9 @@ test("base32 matches RFC 4648 vectors and round-trips", () => {
   assert.equal(new TextDecoder().decode(base32Decode("mzxw6ytboi======")), "foobar");
   assert.throws(() => base32Decode("MZ1"), /invalid base32/);
   assert.equal(base32Decode(generateSecret()).length, 20);
+  assert.equal(base32Decode(generateSecret(32)).length, 32);
+
+  for (const bytes of [0, -1, 1.5, Number.NaN]) assert.throws(() => generateSecret(bytes), /positive integer/);
 });
 
 test("hotp matches RFC 4226 Appendix D", async () => {

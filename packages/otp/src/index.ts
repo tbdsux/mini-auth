@@ -87,6 +87,8 @@ export function base32Decode(input: string): Uint8Array<ArrayBuffer> {
 
 /** A random base32 secret. 20 bytes (160 bits) is what RFC 4226 recommends. */
 export function generateSecret(bytes = 20): string {
+  if (!Number.isInteger(bytes) || bytes < 1) throw new Error("bytes must be a positive integer");
+
   return base32Encode(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 

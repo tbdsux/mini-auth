@@ -94,7 +94,7 @@ In SQL: `UPDATE twoFactor SET backupCodes = $new WHERE id = $id AND backupCodes 
 
 ## API
 
-- `generateSecret(bytes = 20): string`: a random base32 secret from `crypto.getRandomValues`.
+- `generateSecret(bytes = 20): string`: a random base32 secret from `crypto.getRandomValues`. `bytes` must be a positive integer, or it throws.
 - `base32Encode(bytes): string` and `base32Decode(string): Uint8Array`: RFC 4648, no padding on output. Decoding is case-insensitive, ignores trailing `=` and throws on other characters.
 - `hotp(secret, counter, { algorithm, digits })`: the HOTP code for `counter`.
 - `totp(secret, { algorithm, digits, period, time })`: the TOTP code for `time` (milliseconds, default `Date.now()`).
