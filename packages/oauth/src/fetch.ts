@@ -62,9 +62,12 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
 
   const withToken = async (request: Request, token: OAuth2Tokens): Promise<Response> => {
     const headers = new Headers(request.headers);
-    // A DPoP-bound token goes with a fresh proof for this request (RFC 9449 §7).
-    const dpop = token.tokenType.toLowerCase() === "dpop" ? options.client.options.dpop : undefined;
+    const dpop = isBound(token) ? options.client.options.dpop : undefined;
 
+    // Sent as Bearer instead, it would be refused, or accepted by an API that ignores the binding.
+    if (isBound(token) && !dpop) throw new Error("The access token is DPoP-bound, but the client has no `dpop` key");
+
+    // A DPoP-bound token goes with a fresh proof for this request (RFC 9449 §7).
     if (dpop) headers.set("dpop", await dpop.proof(request.method, request.url, token.accessToken));
 
     headers.set("authorization", `${dpop ? "DPoP" : "Bearer"} ${token.accessToken}`);
@@ -117,4 +120,8 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
 
     return withToken(retry, latest && latest !== used ? latest : await renew(used));
   };
+}
+
+function isBound(token: OAuth2Tokens): boolean {
+  return token.tokenType.toLowerCase() === "dpop";
 }

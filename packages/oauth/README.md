@@ -387,7 +387,7 @@ const client = new OAuth2Client({ issuer, clientId, dpop: createDPoP(keyPair) })
 const tokens = await client.callback(request.url, checks); // tokens.tokenType === "DPoP" when the server binds them
 ```
 
-Every token request then carries a proof signed with the key. When the server asks for a nonce (`use_dpop_nonce`), the request is retried once with the nonce it sent. `createAuthFetch` sends DPoP-bound tokens as `Authorization: DPoP …` with a fresh proof per request, and retries once when the API asks for a nonce. Keep the key pair for as long as the tokens live: a new key can't use them. Only ES256 (P-256) keys are supported.
+Every token request then carries a proof signed with the key. When the server asks for a nonce (`use_dpop_nonce`), the request is retried once with the nonce it sent. `createAuthFetch` sends DPoP-bound tokens as `Authorization: DPoP …` with a fresh proof per request, and retries once when the API asks for a nonce. Without the `dpop` option it throws for a DPoP-bound token (one stored earlier, say) instead of sending it as Bearer. Keep the key pair for as long as the tokens live: a new key can't use them. Only ES256 (P-256) keys are supported.
 
 ## Authenticated fetch
 

@@ -485,3 +485,21 @@ test("requests carry a timeout, and pollDeviceToken's signal cancels a poll in f
   controller.abort(new Error("user gave up"));
   await assert.rejects(poll, /user gave up/);
 });
+
+test("createAuthFetch refuses to send a DPoP-bound token as Bearer", async () => {
+  let sent = 0;
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({ clientId: "c" }),
+    origins: ["https://api.test"],
+    getNewToken: () => Promise.reject(new Error("not used")),
+    getStoredToken: () => ({ accessToken: "bound", tokenType: "DPoP", raw: {} }),
+    fetch: async () => {
+      sent++;
+
+      return new Response();
+    },
+  });
+
+  await assert.rejects(authFetch("https://api.test/things"), /DPoP-bound/);
+  assert.equal(sent, 0);
+});
