@@ -99,11 +99,11 @@ const hexTlv = (tag: number, hex: string) => tlv(tag, Buffer.from(hex, "hex"));
 
 /**
  * A self-signed packed attestation certificate (WebAuthn §8.2.1), built by hand: Node can read X.509 but not write it.
- * `aaguid: null` leaves the id-fido-gen-ce-aaguid extension out.
+ * `aaguid: null` leaves the id-fido-gen-ce-aaguid extension out, `ca: null` basicConstraints.
  */
 async function attestationCertificate(
   keys: CryptoKeyPair,
-  o: { ca?: boolean; aaguid?: Uint8Array | null; v1?: boolean } = {},
+  o: { ca?: boolean | null; aaguid?: Uint8Array | null; v1?: boolean } = {},
 ): Promise<Buffer<ArrayBuffer>> {
   const ecdsaWithSha256 = tlv(0x30, hexTlv(0x06, "2a8648ce3d040302"));
   const rdn = (oid: string, value: string) => tlv(0x31, tlv(0x30, hexTlv(0x06, oid), tlv(0x0c, Buffer.from(value))));
@@ -112,7 +112,16 @@ async function attestationCertificate(
   const certAaguid = o.aaguid === undefined ? aaguid : o.aaguid;
   const extensions = [
     // Critical basicConstraints; DER leaves cA out when false.
-    tlv(0x30, hexTlv(0x06, "551d13"), hexTlv(0x01, "ff"), tlv(0x04, tlv(0x30, ...(o.ca ? [hexTlv(0x01, "ff")] : [])))),
+    ...(o.ca === null
+      ? []
+      : [
+          tlv(
+            0x30,
+            hexTlv(0x06, "551d13"),
+            hexTlv(0x01, "ff"),
+            tlv(0x04, tlv(0x30, ...(o.ca ? [hexTlv(0x01, "ff")] : []))),
+          ),
+        ]),
     ...(certAaguid ? [tlv(0x30, hexTlv(0x06, "2b0601040182e51c010104"), tlv(0x04, tlv(0x04, certAaguid)))] : []),
   ];
   const tbs = tlv(
@@ -486,6 +495,7 @@ const attestationKeys = (await crypto.subtle.generateKey({ name: "ECDSA", namedC
 const certificate = await attestationCertificate(attestationKeys);
 const caCertificate = await attestationCertificate(attestationKeys, { ca: true });
 const otherAaguidCertificate = await attestationCertificate(attestationKeys, { aaguid: new Uint8Array(16) });
+const noConstraintsCertificate = await attestationCertificate(attestationKeys, { ca: null });
 const v1Certificate = await attestationCertificate(attestationKeys, { v1: true });
 
 describe("packed attestation", () => {
@@ -533,6 +543,7 @@ describe("packed attestation", () => {
     ["full attestation with an alg the certificate key cannot use", { key, x5c: [certificate], alg: -257 }, /alg -257/],
     ["a certificate AAGUID other than authData's", { key, x5c: [otherAaguidCertificate] }, /AAGUID does not match/],
     ["a CA certificate", { key, x5c: [caCertificate] }, /is a CA/],
+    ["a certificate without basic constraints", { key, x5c: [noConstraintsCertificate] }, /no basic constraints/],
     ["a version 1 certificate", { key, x5c: [v1Certificate] }, /version 3/],
     [
       "x5c that is not a certificate",

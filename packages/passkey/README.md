@@ -117,7 +117,7 @@ const { attestation } = await verifyRegistration(response, expected);
 `verifyRegistration` accepts `none` and `packed` (WebAuthn §8.2) whatever the options asked for, and checks a `packed` statement:
 
 - Self attestation (no `x5c`): `alg` is the credential public key's algorithm, and `sig` verifies over `authData || SHA-256(clientDataJSON)` with that key. It proves nothing about the model: `x5c` is empty.
-- Full attestation: `sig` verifies with the public key of the first certificate in `x5c`, using `alg` (ES256, RS256 or EdDSA). That certificate must be X.509 version 3, not a CA (basic constraints), and its id-fido-gen-ce-aaguid extension, when present, must match the `aaguid` in `authData`.
+- Full attestation: `sig` verifies with the public key of the first certificate in `x5c`, using `alg` (ES256, RS256 or EdDSA). That certificate must be X.509 version 3 with a basic constraints extension that says it is not a CA, and its id-fido-gen-ce-aaguid extension, when present, must match the `aaguid` in `authData`.
 
 Trust is not checked: not the certificate chain, a root, dates or revocation, nor the certificate's subject fields. A valid signature from a self-made certificate passes, so on its own `aaguid` proves nothing. To trust it, verify `x5c` (base64url DER, attestation certificate first) up to the attestation root that the [FIDO Metadata Service](https://fidoalliance.org/metadata/) lists for that `aaguid`, with an X.509 library, and reject self attestation if you need a known model.
 

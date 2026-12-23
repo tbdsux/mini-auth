@@ -404,6 +404,7 @@ function attestationCertificateKey(cert: Uint8Array<ArrayBuffer>, aaguid: Uint8A
 
     // [3] EXPLICIT SEQUENCE OF Extension: SEQUENCE { extnID, critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }
     const [extensions] = derItems(optional.find((item) => item.tag === 0xa3)?.body ?? new Uint8Array());
+    let hasBasicConstraints = false;
 
     for (const extension of derItems(extensions?.body ?? new Uint8Array())) {
       const [id, ...fields] = derItems(extension.body);
@@ -420,10 +421,14 @@ function attestationCertificateKey(cert: Uint8Array<ArrayBuffer>, aaguid: Uint8A
         const [ca] = derItems(value!.body);
 
         if (ca?.tag === 0x01 && ca.body[0] !== 0) throw new PasskeyError("attestation certificate is a CA");
+
+        hasBasicConstraints = true;
       } else if (critical || value!.tag !== 0x04 || hex(value!.body) !== hex(aaguid)) {
         throw new PasskeyError("attestation certificate AAGUID does not match authData");
       }
     }
+
+    if (!hasBasicConstraints) throw new PasskeyError("attestation certificate has no basic constraints");
 
     return spki!.raw;
   } catch (error) {
