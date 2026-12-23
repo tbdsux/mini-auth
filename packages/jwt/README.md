@@ -49,7 +49,7 @@ const jwks = createRemoteJwks("https://auth.example.com/.well-known/jwks.json");
 const claims = await verify(token, { jwks, algorithms: ["RS256"], issuer: "https://auth.example.com" });
 ```
 
-The key set is fetched on first use and cached. When no cached key verifies a token (an unknown `kid`, or keys rotated under the same one), it is refetched, at most once a minute so forged tokens can't flood the endpoint. A failed refetch (say, an IdP outage) keeps the keys that worked. Only keys whose `kid`, `alg`, `use` and `key_ops` fit the token are tried; entries that aren't objects are skipped. The URL must be https (plain `http:` only on localhost), and redirects are refused. Pass `{ fetch }` to use your own fetch.
+The key set is fetched on first use and cached for 10 minutes, so a key the issuer removes stops working within that time. When no cached key verifies a token (an unknown `kid`, or keys rotated under the same one), it is refetched sooner, at most once a minute so forged tokens can't flood the endpoint. A failed refetch (say, an IdP outage) keeps the keys that worked, and is tried again after a minute; a fetch that takes more than 5 seconds counts as failed. Only keys whose `kid`, `alg`, `use` and `key_ops` fit the token are tried; entries that aren't objects are skipped. The URL must be https (plain `http:` only on localhost), and redirects are refused. Pass `{ fetch }` to use your own fetch, and hand it the `init` it gets: the timeout is its `signal`.
 
 `jwks` also takes a `Jwk[]`, or any `(refresh: boolean) => Promise<Jwk[]>`.
 

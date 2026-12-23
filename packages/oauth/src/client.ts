@@ -446,7 +446,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   }
 
   #keys(refresh: boolean): Promise<Jwk[]> {
-    // @tbdhdev/auth-jwt caches the keys, refetches at most once a minute, and keeps working keys through a failed refetch.
+    // @tbdhdev/auth-jwt caches the keys for 10 minutes and keeps working keys through a failed refetch.
     this.#jwks ??= this.#endpoint("jwks_uri")
       .then((url) => createRemoteJwks(url, { fetch: this.#fetch }))
       .catch((error: unknown) => {

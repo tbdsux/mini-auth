@@ -207,6 +207,48 @@ test("createRemoteJwks keeps the cached keys while a refresh is in flight and af
   assert.equal((await verify(token, options)).sub, "1", "a failed refresh keeps the keys");
 });
 
+test("createRemoteJwks stops trusting a removed key within 10 minutes, but keeps its keys through an outage", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+
+  const revoked = await keyPair("ES256");
+  const current = await keyPair("ES256");
+  const old = await sign({}, revoked.privateKey, { alg: "ES256", kid: "1" });
+  const token = await sign({}, current.privateKey, { alg: "ES256", kid: "2" });
+  let served: Jwk[] | undefined = [
+    { ...revoked.publicKey, kid: "1" },
+    { ...current.publicKey, kid: "2" },
+  ];
+  let calls = 0;
+
+  const jwks = createRemoteJwks("https://keys.test/jwks", {
+    fetch: async () => {
+      calls++;
+
+      return served ? Response.json({ keys: served }) : new Response("down", { status: 503 });
+    },
+  });
+  const options = { jwks, algorithms: ["ES256"] as Alg[] };
+
+  await verify(old, options);
+  served = undefined;
+  t.mock.timers.tick(600_001);
+  await verify(token, options);
+  await verify(token, options);
+  assert.equal(calls, 2, "a failed refetch keeps the keys and is not repeated right away");
+
+  served = [{ ...current.publicKey, kid: "2" }];
+  t.mock.timers.tick(60_001);
+
+  // Together: neither may slip through on the old keys while they are being refetched.
+  const results = await Promise.allSettled([verify(old, options), verify(old, options), verify(token, options)]);
+
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ["rejected", "rejected", "fulfilled"],
+  );
+  assert.equal(calls, 3, "concurrent verifications share one refetch");
+});
+
 test("createRemoteJwks refuses redirects, plain http and missing key sets", async () => {
   const seen: (RequestInit | undefined)[] = [];
 
@@ -223,6 +265,7 @@ test("createRemoteJwks refuses redirects, plain http and missing key sets", asyn
     /redirected/,
   );
   assert.equal(seen[0]?.redirect, "manual");
+  assert.ok(seen[0]?.signal instanceof AbortSignal, "has a timeout");
   redirect = false;
 
   assert.throws(() => createRemoteJwks("http://keys.example.com/jwks"), /must use https/);
