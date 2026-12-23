@@ -9,7 +9,7 @@ export interface AuthFetchOptions {
   getNewToken: () => Promise<OAuth2Tokens>;
   /** Loads previously stored tokens, called once. */
   getStoredToken?: () => OAuth2Tokens | undefined | Promise<OAuth2Tokens | undefined>;
-  /** Persists tokens whenever they change. */
+  /** Persists tokens whenever they change. If it throws, so does that call; later calls use the new tokens unsaved. */
   storeToken?: (tokens: OAuth2Tokens) => void | Promise<void>;
   /** Renew this many seconds before the access token expires. Default 30. */
   skewSeconds?: number;
@@ -34,8 +34,9 @@ export function createAuthFetch(options: AuthFetchOptions): FetchLike {
         ? await options.client.refresh(old).catch(() => options.getNewToken())
         : await options.getNewToken();
 
-      await options.storeToken?.(next);
+      // Kept before saving: the old refresh token may be spent, so a failed save must not lose the new one.
       tokens = Promise.resolve(next);
+      await options.storeToken?.(next);
 
       return next;
     })().finally(() => {

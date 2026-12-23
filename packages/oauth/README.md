@@ -405,6 +405,8 @@ await api("https://api.example.com/things"); // adds Bearer (or DPoP), refreshes
 
 Redirects are refused with an `OAuth2Error` (`invalid_response`), so the token never follows one to another origin.
 
+If `storeToken` throws, that call fails with its error, and later calls use the new tokens from memory. They are not saved again until the next renewal, so retry inside `storeToken` if losing them on a restart would sign the user out.
+
 ## Testing your sign-in locally
 
 [emulate](https://emulate.dev) runs every provider above locally with real OAuth flows. Start one with `createEmulator({ service, port: 0, seed })` and point the client at `emulator.url`:

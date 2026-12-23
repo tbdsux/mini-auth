@@ -294,6 +294,38 @@ test("createAuthFetch retries loading stored tokens after a failed load", async 
   assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer ok" });
 });
 
+test("createAuthFetch keeps renewed tokens when saving them fails", async () => {
+  const sent: (string | null)[] = [];
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({
+      clientId: "c",
+      tokenEndpoint: "https://as.test/token",
+      fetch: async (_input, init) => {
+        sent.push(new URLSearchParams(String(init?.body)).get("refresh_token"));
+
+        // Rotates: "rt1" works once.
+        return sent.length === 1
+          ? Response.json({ access_token: "new", refresh_token: "rt2", expires_in: 3600 })
+          : Response.json({ error: "invalid_grant" }, { status: 400 });
+      },
+    }),
+    origins: [issuer],
+    getNewToken: () => Promise.reject(new Error("must sign in again")),
+    getStoredToken: () => ({
+      accessToken: "old",
+      tokenType: "Bearer",
+      refreshToken: "rt1",
+      expiresAt: new Date(0),
+      raw: {},
+    }),
+    storeToken: () => Promise.reject(new Error("storage down")),
+  });
+
+  await assert.rejects(authFetch(`${issuer}/api`), /storage down/);
+  assert.deepEqual(await (await authFetch(`${issuer}/api`)).json(), { auth: "Bearer new" });
+  assert.deepEqual(sent, ["rt1"], "the spent refresh token is not sent again");
+});
+
 test("discovery falls back to the OIDC location when the RFC 8414 one redirects", async () => {
   const client = new OAuth2Client({
     issuer: "https://as.test",
