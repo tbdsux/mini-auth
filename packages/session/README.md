@@ -220,6 +220,8 @@ Removing a secret is also the only way to revoke tokens before they expire: bein
 
 **Size limit:** browsers cap a cookie at about 4 KB, name and attributes included, and silently drop larger ones. Encryption and base64url add about a third to the JSON plus ~80 characters, so keep sessions small (ids, not profiles). `commit` and `serializeCookie` throw when the cookie is over 4096 bytes, instead of leaving the user signed out with no error. If you set a sealed token as a cookie yourself, check its length.
 
+**Name prefixes:** browsers also silently drop a `__Secure-` cookie without `secure`, and a `__Host-` cookie without `secure`, with a `domain`, or with a `path` other than `/`. Those combinations throw too, when the session is created.
+
 ## Token format
 
 `v1.<key id>.<iv + ciphertext>`, each part base64url. HKDF-SHA256 derives a 256-bit AES-GCM key and a 6-byte key id from each secret; the id picks the secret without trying them all. The IV is 12 random bytes, the expiry is inside the ciphertext, and the `v1.<key id>` header, followed by `.<purpose>` when there is one, is authenticated as additional data.

@@ -32,6 +32,12 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   // Browsers drop a SameSite=None cookie that is not Secure.
   if (sameSite === "None" && !secure) throw new Error("SameSite=None needs secure");
 
+  // Browsers also drop these, and read the prefix in any letter case (RFC 6265bis §4.1.3).
+  if (/^__(secure|host)-/i.test(name) && !secure) throw new Error(`Cookie ${name} needs secure`);
+
+  if (/^__host-/i.test(name) && (domain !== undefined || path !== "/"))
+    throw new Error(`Cookie ${name} needs path "/" and no domain`);
+
   for (const attribute of [domain, path]) {
     if (attribute !== undefined && !ATTRIBUTE.test(attribute))
       throw new Error(`Invalid cookie attribute: ${attribute}`);

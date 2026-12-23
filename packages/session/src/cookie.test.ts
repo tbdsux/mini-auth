@@ -31,6 +31,17 @@ test("serializeCookie rejects header injection", () => {
   assert.throws(() => serializeCookie("sid", "x", { sameSite: "None", secure: false }), /secure/);
 });
 
+test("serializeCookie throws for a prefixed name without the attributes browsers require", () => {
+  assert.equal(serializeCookie("__Host-sid", "x"), "__Host-sid=x; Path=/; HttpOnly; Secure; SameSite=Lax");
+  assert.ok(serializeCookie("__Secure-sid", "x", { domain: "example.com", path: "/app" }));
+
+  assert.throws(() => serializeCookie("__Secure-sid", "x", { secure: false }), /secure/);
+  assert.throws(() => serializeCookie("__Host-sid", "x", { secure: false }), /secure/);
+  assert.throws(() => serializeCookie("__Host-sid", "x", { domain: "example.com" }), /no domain/);
+  assert.throws(() => serializeCookie("__Host-sid", "x", { path: "/app" }), /path/);
+  assert.throws(() => serializeCookie("__host-sid", "x", { path: "/app" }), /path/);
+});
+
 test("serializeCookie throws over 4096 bytes, attributes and encoding included", () => {
   const room = 4096 - serializeCookie("sid", "").length;
 

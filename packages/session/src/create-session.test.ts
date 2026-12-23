@@ -88,16 +88,16 @@ test("cookieName and cookie options apply to commit, get and destroy", async () 
   const custom = createSession({
     secrets,
     maxAge: 60,
-    cookieName: "__Host-sid",
+    cookieName: "app_sid",
     cookie: { sameSite: "Strict", path: "/app" },
   });
   const setCookie = await custom.commit("hi");
 
-  assert.match(setCookie, /^__Host-sid=\S+; Path=\/app; Max-Age=60; HttpOnly; Secure; SameSite=Strict$/);
+  assert.match(setCookie, /^app_sid=\S+; Path=\/app; Max-Age=60; HttpOnly; Secure; SameSite=Strict$/);
 
   assert.equal(await custom.get(echo(setCookie)), "hi");
 
-  assert.equal(custom.destroy(), "__Host-sid=; Path=/app; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+  assert.equal(custom.destroy(), "app_sid=; Path=/app; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
 });
 
 test("bad config throws at creation", () => {
