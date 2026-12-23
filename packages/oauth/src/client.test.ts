@@ -486,6 +486,50 @@ test("requests carry a timeout, and pollDeviceToken's signal cancels a poll in f
   await assert.rejects(poll, /user gave up/);
 });
 
+/** A POST whose body reports when it is cancelled. Reading it gives "payload". */
+function streamed(url: string) {
+  const cancelled = Promise.withResolvers<void>();
+  const body = new ReadableStream({
+    pull: (controller) => controller.enqueue(new TextEncoder().encode("payload")),
+    cancel: () => cancelled.resolve(),
+  });
+
+  return {
+    request: new Request(url, { method: "POST", body, duplex: "half" } as RequestInit),
+    cancelled: cancelled.promise,
+  };
+}
+
+test("createAuthFetch releases the body's copy when a request or a renewal fails", { timeout: 5000 }, async () => {
+  const tokens = { accessToken: "at", tokenType: "Bearer", raw: {} };
+
+  // Cancelling the sent copy, as a failed fetch does, reaches the source only once the unsent one is released too.
+  for (const answer of [
+    async (request: Request): Promise<Response> => {
+      await Promise.race([request.body?.cancel(), new Promise((resolve) => setTimeout(resolve, 5))]);
+
+      throw new Error("network down");
+    },
+    async (request: Request): Promise<Response> => {
+      await Promise.race([request.body?.cancel(), new Promise((resolve) => setTimeout(resolve, 5))]);
+
+      return new Response(null, { status: 401 });
+    },
+  ]) {
+    const { request, cancelled } = streamed("https://api.test/things");
+    const authFetch = createAuthFetch({
+      client: new OAuth2Client({ clientId: "c" }),
+      origins: ["https://api.test"],
+      getNewToken: () => Promise.reject(new Error("network down")),
+      getStoredToken: () => tokens,
+      fetch: (input) => answer(input as Request),
+    });
+
+    await assert.rejects(authFetch(request), /network down/);
+    await cancelled;
+  }
+});
+
 test("createAuthFetch refuses to send a DPoP-bound token as Bearer", async () => {
   let sent = 0;
   const authFetch = createAuthFetch({
@@ -502,4 +546,33 @@ test("createAuthFetch refuses to send a DPoP-bound token as Bearer", async () =>
 
   await assert.rejects(authFetch("https://api.test/things"), /DPoP-bound/);
   assert.equal(sent, 0);
+});
+
+test("createAuthFetch answers a DPoP nonce challenge, then renews a token the API still refuses", async () => {
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const seen: string[] = [];
+  const authFetch = createAuthFetch({
+    client: new OAuth2Client({ clientId: "c", dpop: createDPoP(keyPair) }),
+    origins: ["https://api.test"],
+    getNewToken: async () => ({ accessToken: "new", tokenType: "DPoP", raw: {} }),
+    getStoredToken: () => ({ accessToken: "revoked", tokenType: "DPoP", raw: {} }),
+    fetch: async (input) => {
+      const request = input as Request;
+      const [, token] = request.headers.get("authorization")!.split(" ");
+      const { nonce } = JSON.parse(Buffer.from(request.headers.get("dpop")!.split(".")[1]!, "base64url").toString());
+
+      seen.push(`${token} ${nonce} ${await request.text()}`);
+
+      if (nonce !== "n1") {
+        const headers = { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "n1" };
+
+        return new Response(null, { status: 401, headers });
+      }
+
+      return new Response(null, { status: token === "new" ? 200 : 401 });
+    },
+  });
+
+  assert.equal((await authFetch("https://api.test/things", { method: "POST", body: "payload" })).status, 200);
+  assert.deepEqual(seen, ["revoked undefined payload", "revoked n1 payload", "new n1 payload"]);
 });
