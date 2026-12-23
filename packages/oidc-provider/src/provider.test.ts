@@ -388,6 +388,20 @@ test("client_credentials: an access token only, within the client's scopes", asy
   }
 });
 
+
+test("an empty nonce counts as left out", async () => {
+  const { fetch, client } = setup([await generateKey("ES256", "k1")]);
+  const web = client("web", "s3cret:+&");
+  const { url, state, codeVerifier } = await web.authorize({ redirectUri, scopes: ["openid"], nonce: false });
+
+  url.searchParams.set("nonce", "");
+
+  const { location } = await authorize(fetch, url);
+  const tokens = await web.callback(location, { redirectUri, state, codeVerifier });
+
+  assert.equal("nonce" in tokens.idTokenClaims!, false);
+});
+
 test("revoke: refresh tokens only, and only by the client they were issued to", async () => {
   const { fetch, client } = setup([await generateKey("ES256", "k1")]);
   const web = client("web", "s3cret:+&");

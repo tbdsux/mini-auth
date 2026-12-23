@@ -373,7 +373,8 @@ export class OidcProvider {
       expiresAt: now + CODE_TTL,
       redirectUri,
       codeChallenge,
-      nonce: params.get("nonce") ?? undefined,
+      // RFC 6749 §3.1: a parameter sent without a value counts as left out.
+      nonce: params.get("nonce") || undefined,
     });
 
     return redirect(redirectUri, { code, state, iss: issuer });
