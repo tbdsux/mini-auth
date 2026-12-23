@@ -8,14 +8,14 @@ export interface SealOptions {
   secrets: string[];
   /** Seconds until the token expires. */
   maxAge: number;
-  /** Binds the token to one use, such as a cookie name: `unseal` then needs the same purpose. A token sealed without one unseals for any purpose. */
+  /** Binds the token to one use, such as a cookie name: `unseal` then needs the same purpose, or none if this is left out. */
   purpose?: string;
 }
 
 export interface UnsealOptions {
   /** Every secret that may have sealed the token, newest first. */
   secrets: string[];
-  /** The `purpose` the token was sealed with. */
+  /** The `purpose` the token was sealed with; leave it out for a token sealed without one. */
   purpose?: string;
 }
 
@@ -42,7 +42,7 @@ export async function seal(data: unknown, { secrets, maxAge, purpose }: SealOpti
   return `${header}.${base64UrlEncode(body)}`;
 }
 
-/** Decrypts a token from `seal`. Returns null when it is missing, malformed, tampered with, expired or sealed by an unknown secret. */
+/** Decrypts a token from `seal`. Returns null when it is missing, malformed, tampered with, expired, or sealed by an unknown secret or for another purpose. */
 export async function unseal<T = unknown>(
   token: string | null | undefined,
   { secrets, purpose }: UnsealOptions,
@@ -60,23 +60,11 @@ export async function unseal<T = unknown>(
       if (derived.kid !== kid) continue;
 
       const bytes = base64UrlDecode(body);
-      const decrypt = (sealedFor: string | undefined) =>
-        crypto.subtle.decrypt(
-          {
-            name: "AES-GCM",
-            iv: bytes.subarray(0, 12),
-            additionalData: additionalData(`${version}.${kid}`, sealedFor),
-          },
-          derived.key,
-          bytes.subarray(12),
-        );
-      const plaintext = await decrypt(purpose).catch((error: unknown) => {
-        if (purpose === undefined) throw error;
-
-        // shortcut: tokens sealed before `purpose` existed carry none, so they unseal for any purpose and sessions
-        // survive the upgrade. Remove this in the next breaking release, once those tokens have expired.
-        return decrypt(undefined);
-      });
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: additionalData(`${version}.${kid}`, purpose) },
+        derived.key,
+        bytes.subarray(12),
+      );
       const { d, e } = JSON.parse(new TextDecoder().decode(plaintext));
 
       // `seal(undefined)` stores no `d`: return null, as the type promises.

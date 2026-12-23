@@ -188,7 +188,7 @@ Options: `maxAge` (required), `cookieName` (default `"session"`) and `cookie`, a
 
 ## Low-level API
 
-`seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover. Pass a `purpose` (`createSession` uses the cookie name) when several kinds of token share the secrets: a token only unseals with the purpose it was sealed for, so a half-finished sign-in can't be passed off as a session. A token sealed without a purpose, like every token from before `purpose` existed, still unseals for any purpose, so upgrading signs no one out; until those tokens expire, they can still be swapped between cookies:
+`seal(undefined)` unseals to `null`. `seal`, `unseal`, `serializeCookie` and `parseCookies` are what `createSession` is built on, for anything it does not cover. Pass a `purpose` (`createSession` uses the cookie name) when several kinds of token share the secrets: a token only unseals with the purpose it was sealed for, so a half-finished sign-in can't be passed off as a session. A token sealed without a purpose only unseals without one:
 
 ```ts
 import { parseCookies, seal, serializeCookie, unseal } from "@tbdhdev/auth-session";

@@ -73,10 +73,13 @@ test("a token only unseals with the purpose it was sealed for", async () => {
   for (const purpose of ["idp", "", undefined]) assert.equal(await unseal(token, { secrets, purpose }), null, purpose);
 });
 
-test("a token sealed without a purpose, as before purposes existed, unseals for any purpose", async () => {
-  const token = await seal("old", { secrets: [newSecret], maxAge: 60 });
+test("a token sealed without a purpose only unseals without one", async () => {
+  const secrets = [newSecret];
+  const token = await seal("hi", { secrets, maxAge: 60 });
 
-  for (const purpose of ["idp", undefined]) assert.equal(await unseal(token, { secrets: [newSecret], purpose }), "old");
+  assert.equal(await unseal(token, { secrets }), "hi");
+
+  for (const purpose of ["idp", ""]) assert.equal(await unseal(token, { secrets, purpose }), null, purpose);
 });
 
 test("seal(undefined) unseals to null", async () => {

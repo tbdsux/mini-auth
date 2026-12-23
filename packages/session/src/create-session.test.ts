@@ -29,7 +29,7 @@ test("commit sets a cookie with secure defaults that get reads back", async () =
 
 test("get returns null for a missing, tampered, foreign or expired cookie", async (t) => {
   const token = echo(await session.commit({ userId: 1 })).slice("session=".length);
-  const foreign = await seal({ userId: 1 }, { secrets: ["x".repeat(32)], maxAge: 60 });
+  const foreign = await seal({ userId: 1 }, { secrets: ["x".repeat(32)], maxAge: 60, purpose: "session" });
 
   for (const source of [
     null,
@@ -66,10 +66,10 @@ test("get rejects another session's cookie sealed with the same secrets", async 
   assert.equal(await session.get(`session=${token}`), null);
 });
 
-test("get still reads a cookie sealed before purposes existed", async () => {
-  const legacy = await seal({ userId: 1 }, { secrets, maxAge: 60 });
+test("get rejects a token sealed with the same secrets for no purpose", async () => {
+  const token = await seal({ userId: 1 }, { secrets, maxAge: 60 });
 
-  assert.deepEqual(await session.get(`session=${legacy}`), { userId: 1 });
+  assert.equal(await session.get(`session=${token}`), null);
 });
 
 test("destroy expires the cookie with the same attributes", () => {
