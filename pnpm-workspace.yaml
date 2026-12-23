@@ -11,3 +11,8 @@ linkWorkspacePackages: true
 allowBuilds:
   esbuild: false
   workerd: false
+
+# svgo (via astro, for the docs) still asks for majors with open advisories. Remove these once it moves to css-select 7.
+overrides:
+  svgo>css-select: ^7.0.0
+  svgo>css-what: ^8.1.0
