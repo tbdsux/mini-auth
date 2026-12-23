@@ -59,6 +59,9 @@ const finishRegistration = createServerFn({ method: "POST" })
     // Checked after the last await, right before saving, so two people can't both claim the name.
     if (nameTaken(pending.name)) throw new Error("That name is taken");
 
+    // Stands in for a unique index: anyone can send another user's credential id, and must not replace their passkey.
+    if (passkeys.has(passkey.credentialID)) throw new Error("That passkey is already registered");
+
     passkeys.set(passkey.credentialID, { ...passkey, userId: pending.userId, name: pending.name });
     await writeCookie(session, { name: pending.name });
   });
