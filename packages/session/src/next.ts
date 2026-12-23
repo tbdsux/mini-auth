@@ -27,7 +27,7 @@ export interface NextSessionOptions extends SessionOptions {
 export interface NextSession<T> {
   /** The session data, or null when the cookie is missing, tampered with, expired or sealed by an unknown secret. */
   get(): Promise<T | null>;
-  /** Seals `data` into the session cookie. Server actions and route handlers only: Next.js forbids setting cookies while rendering. */
+  /** Seals `data` into the session cookie; throws when it is over 4096 bytes. Server actions and route handlers only: Next.js forbids setting cookies while rendering. */
   commit(data: T): Promise<void>;
   /** Deletes the session cookie. Server actions and route handlers only. */
   destroy(): Promise<void>;
@@ -48,6 +48,9 @@ export function nextSession<T = unknown>(options: NextSessionOptions): NextSessi
     get: async () => unseal<T>((await cookies()).get(cookieName)?.value, { secrets, purpose: cookieName }),
     commit: async (data) => {
       const token = await seal(data, { secrets, maxAge, purpose: cookieName });
+
+      // For its size check, which Next.js doesn't do either.
+      serializeCookie(cookieName, token, { ...cookie, maxAge });
 
       (await cookies()).set(cookieName, token, { ...attributes, maxAge });
     },

@@ -218,7 +218,7 @@ Removing a secret is also the only way to revoke tokens before they expire: bein
 
 `parseCookies(header)` turns a `Cookie` header (or `null`) into an object of decoded values. When a name repeats, the first one wins.
 
-**Size limit:** browsers cap a cookie at about 4 KB, name and attributes included, and silently drop larger ones. Encryption and base64url add about a third to the JSON plus ~80 characters, so keep sessions small (ids, not profiles) and check `token.length` if the data can grow.
+**Size limit:** browsers cap a cookie at about 4 KB, name and attributes included, and silently drop larger ones. Encryption and base64url add about a third to the JSON plus ~80 characters, so keep sessions small (ids, not profiles). `commit` and `serializeCookie` throw when the cookie is over 4096 bytes, instead of leaving the user signed out with no error. If you set a sealed token as a cookie yourself, check its length.
 
 ## Token format
 

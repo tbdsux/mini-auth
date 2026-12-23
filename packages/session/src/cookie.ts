@@ -16,7 +16,10 @@ export interface CookieOptions {
 const NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const ATTRIBUTE = /^[\x20-\x3a\x3c-\x7e]+$/;
 
-/** Builds a `Set-Cookie` header value. The value is URI-encoded; `parseCookies` decodes it. */
+// The size RFC 6265 §6.1 has browsers accept: name, value and attributes. They silently drop larger cookies.
+const MAX_BYTES = 4096;
+
+/** Builds a `Set-Cookie` header value. The value is URI-encoded; `parseCookies` decodes it. Throws over 4096 bytes. */
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
   const { maxAge, domain, path = "/", httpOnly = true, secure = true, sameSite = "Lax" } = options;
 
@@ -46,7 +49,13 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
 
   parts.push(`SameSite=${sameSite}`);
 
-  return parts.join("; ");
+  const header = parts.join("; ");
+
+  // Every part is ASCII, so the length is in bytes.
+  if (header.length > MAX_BYTES)
+    throw new Error(`Cookie ${name} is ${header.length} bytes; browsers drop cookies over ${MAX_BYTES}`);
+
+  return header;
 }
 
 /** Parses a `Cookie` request header. When a name repeats, the first wins (browsers send the most specific path first). */

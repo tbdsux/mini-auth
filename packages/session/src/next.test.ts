@@ -48,6 +48,13 @@ test("commit writes a sealed cookie with secure defaults that get reads back", a
   assert.equal(await session.get(), null);
 });
 
+test("commit throws instead of setting a cookie browsers would drop", async () => {
+  const { jar, cookies } = fakeCookies();
+
+  await assert.rejects(nextSession({ secrets, maxAge: 60, cookies }).commit("x".repeat(3000)), /Cookie session is/);
+  assert.equal(jar.size, 0);
+});
+
 test("get returns null for a tampered or foreign cookie", async () => {
   const { jar, cookies } = fakeCookies();
   const session = nextSession({ secrets, maxAge: 60, cookies });

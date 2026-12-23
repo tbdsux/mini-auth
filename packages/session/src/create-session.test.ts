@@ -72,6 +72,14 @@ test("get rejects a token sealed with the same secrets for no purpose", async ()
   assert.equal(await session.get(`session=${token}`), null);
 });
 
+test("commit throws instead of setting a cookie browsers would drop", async () => {
+  const large = createSession<string>({ secrets, maxAge: 60 });
+
+  assert.equal((await large.get(echo(await large.commit("x".repeat(2900)))))?.length, 2900);
+
+  await assert.rejects(large.commit("x".repeat(3000)), /Cookie session is \d+ bytes/);
+});
+
 test("destroy expires the cookie with the same attributes", () => {
   assert.equal(session.destroy(), "session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
 });

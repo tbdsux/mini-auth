@@ -30,7 +30,7 @@ export type CookieSource =
 export interface Session<T> {
   /** The session data, or null when the cookie is missing, tampered with, expired or sealed by an unknown secret. */
   get(source: CookieSource): Promise<T | null>;
-  /** Seals `data` into a `Set-Cookie` header value. */
+  /** Seals `data` into a `Set-Cookie` header value. Throws when it is over 4096 bytes, which browsers drop. */
   commit(data: T): Promise<string>;
   /** A `Set-Cookie` header value that deletes the session cookie. */
   destroy(): string;

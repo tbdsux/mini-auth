@@ -31,6 +31,14 @@ test("serializeCookie rejects header injection", () => {
   assert.throws(() => serializeCookie("sid", "x", { sameSite: "None", secure: false }), /secure/);
 });
 
+test("serializeCookie throws over 4096 bytes, attributes and encoding included", () => {
+  const room = 4096 - serializeCookie("sid", "").length;
+
+  assert.equal(serializeCookie("sid", "x".repeat(room)).length, 4096);
+  assert.throws(() => serializeCookie("sid", "x".repeat(room + 1)), /4097 bytes/);
+  assert.throws(() => serializeCookie("sid", "é".repeat(room / 2)), /bytes/);
+});
+
 test("parseCookies reads a Cookie header", () => {
   const cookies = parseCookies(" a=1; b = two%20words ; a=shadowed; bad%=%E0; flag; =x; __proto__=p");
 
