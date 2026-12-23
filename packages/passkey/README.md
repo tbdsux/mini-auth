@@ -94,7 +94,7 @@ Registration also checks the attestation format is `none` with an empty statemen
 
 Both also reject a response whose backup-state flag (`BS`) is set without the backup-eligible flag (`BE`).
 
-Sign-in also checks the response is for the stored passkey, the signature over `authData || SHA-256(clientDataJSON)` (ECDSA signatures arrive DER-encoded and are converted for Web Crypto), and that the sign count (`counter`) increased. Authenticators without a counter, like most synced passkeys, always send 0, which is accepted.
+Sign-in also checks the response is for the stored passkey, that nothing follows the authenticator data unless the extensions flag is set, the signature over `authData || SHA-256(clientDataJSON)` (ECDSA signatures arrive DER-encoded and are converted for Web Crypto), and that the sign count (`counter`) increased. Authenticators without a counter, like most synced passkeys, always send 0, which is accepted.
 
 ## Attestation
 

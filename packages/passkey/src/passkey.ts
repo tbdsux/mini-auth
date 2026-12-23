@@ -259,7 +259,11 @@ export async function verifyAuthentication(
 
   const clientData = await checkClientData(response.response?.clientDataJSON, "webauthn.get", expected);
   const authData = decode(response.response.authenticatorData, "authenticatorData");
-  const { signCount } = await checkAuthData(authData, expected);
+  const { flags, signCount } = await checkAuthData(authData, expected);
+
+  // Only extensions may follow the 37-byte header, and only when the ED flag says so.
+  if (!(flags & ED) && authData.length !== 37) throw new PasskeyError("unexpected bytes after authData");
+
   const { key, algorithm } = await importCoseKey(decode(passkey.publicKey, "publicKey"));
   const signature = decode(response.response.signature, "signature");
   const data = new Uint8Array([...authData, ...(await sha256(clientData))]);

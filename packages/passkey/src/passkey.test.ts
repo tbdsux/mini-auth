@@ -150,7 +150,7 @@ interface Overrides {
   fmt?: string;
   /** Credential id written into authData instead of the device's. */
   rawId?: Uint8Array;
-  /** Bytes appended after the COSE public key. */
+  /** Bytes appended after the COSE public key, or after get()'s authData. */
   trailing?: number[];
   /** Sends a packed attestation signed by the credential key (self attestation), or by `key` with `x5c`. */
   packed?: { alg?: number; key?: CryptoKey; x5c?: Uint8Array[] };
@@ -256,7 +256,7 @@ async function authenticator(alg: Alg) {
 
     async get(challenge: string, o: Overrides = {}): Promise<AuthenticationResponse> {
       const json = clientData("webauthn.get", challenge, o);
-      const data = await authData(o, 0x05, o.counter ?? ++counter);
+      const data = await authData(o, 0x05, o.counter ?? ++counter, Buffer.from(o.trailing ?? []));
       const signature = await sign(privateKey, Buffer.concat([data, await sha256(json)]));
 
       return {
@@ -430,6 +430,7 @@ describe("verifyAuthentication rejects", () => {
     ["a missing UV flag when required", { flags: 0x01 }, /user not verified/],
     ["a create() response", { type: "webauthn.create" }, /type is not webauthn.get/],
     ["a BS flag without the BE flag", { flags: 0x15 }, /not backup eligible/],
+    ["bytes after authData without the ED flag", { trailing: [0] }, /after authData/],
   ] as [string, Overrides, RegExp, object?][]) {
     test(name, async () => {
       const { device, passkey } = await registered(-7);
@@ -455,6 +456,14 @@ describe("verifyAuthentication rejects", () => {
       });
     });
   }
+
+  test("nothing for extensions with the ED flag", async () => {
+    const { device, passkey } = await registered(-7);
+    // 0xa0 is an empty CBOR map.
+    const response = await device.get(challenge, { flags: 0x85, trailing: [0xa0] });
+
+    assert.equal(await verifyAuthentication(response, expected, passkey), 1);
+  });
 
   test("nothing when the authenticator has no counter (0 and 0)", async () => {
     const { device, passkey } = await registered(-8);
