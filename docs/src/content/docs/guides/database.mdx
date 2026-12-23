@@ -702,6 +702,9 @@ export const providerStore: ProviderStore = {
 
     return row?.data;
   },
+  async deletePushedRequest(id) {
+    await db.delete(oidcPushedRequest).where(eq(oidcPushedRequest.id, id));
+  },
 };
 ```
 
@@ -799,6 +802,9 @@ export const providerStore: ProviderStore = {
     const row = await prisma.oidcPushedRequest.findUnique({ where: { id } });
 
     return row?.data as PushedRequest | undefined;
+  },
+  async deletePushedRequest(id) {
+    await prisma.oidcPushedRequest.deleteMany({ where: { id } });
   },
 };
 ```

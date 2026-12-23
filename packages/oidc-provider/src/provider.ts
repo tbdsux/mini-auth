@@ -94,6 +94,8 @@ export interface ProviderStore {
   /** Pushed authorization requests: `/par` is served when both are set. */
   savePushedRequest?(id: string, request: PushedRequest): Awaitable<void>;
   getPushedRequest?(id: string): Awaitable<PushedRequest | undefined>;
+  /** Called once a pushed request has led to a code, so its request_uri works once (RFC 9126 §4). */
+  deletePushedRequest?(id: string): Awaitable<void>;
 }
 
 export interface User {
@@ -381,6 +383,9 @@ export class OidcProvider {
       // RFC 6749 §3.1: a parameter sent without a value counts as left out.
       nonce: params.get("nonce") || undefined,
     });
+
+    // Only now: the browser may have come here before, on its way to the login page.
+    if (requestUri !== null) await this.options.store.deletePushedRequest?.(await hash(requestUri));
 
     return redirect(redirectUri, { code, state, iss: issuer });
   }

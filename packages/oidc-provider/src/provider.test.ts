@@ -100,6 +100,7 @@ function setup(keys: SigningJwk[]) {
       takeDeviceCode: (id) => take(devices, id),
       savePushedRequest: (id, request) => void pushed.set(id, request),
       getPushedRequest: (id) => pushed.get(id),
+      deletePushedRequest: (id) => void pushed.delete(id),
     },
     deviceVerificationUri: "http://localhost/device",
     logout: (_request, context) => {
@@ -649,6 +650,14 @@ test("PAR: the authorization URL carries only client_id and request_uri", async 
 
     assert.deepEqual([...url.searchParams.keys()], ["client_id", "request_uri"]);
 
+    // client_secret_post's secret authenticated the push and was not stored with the request.
+    assert.equal(pushed.size, 1);
+
+    for (const { params } of pushed.values()) assert.equal(new URLSearchParams(params).has("client_secret"), false);
+
+    // A trip through the login page leaves the request_uri usable.
+    await fetch(url);
+
     const tokens = await c.callback((await authorize(fetch, url)).location, {
       redirectUri,
       state,
@@ -657,10 +666,12 @@ test("PAR: the authorization URL carries only client_id and request_uri", async 
     });
 
     assert.equal(tokens.idTokenClaims?.nonce, nonce);
-  }
 
-  // client_secret_post's secret authenticated the push and was not stored with the request.
-  for (const request of pushed.values()) assert.equal(new URLSearchParams(request.params).has("client_secret"), false);
+    // It led to a code, so it is spent.
+    const { res } = await authorize(fetch, url);
+
+    assert.equal((await res.json()).error, "invalid_request_uri");
+  }
 
   // A request_uri works only for the client that pushed it, and only until it expires.
   const web = client("web", "s3cret:+&");

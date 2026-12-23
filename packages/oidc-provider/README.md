@@ -111,7 +111,7 @@ const store: ProviderStore = {
 };
 ```
 
-The device flow and PAR need more methods, all optional: `saveDeviceCode`, `getDeviceCode` and `takeDeviceCode` (keyed by a hash of the user code), and `savePushedRequest` and `getPushedRequest` (keyed by a hash of the request_uri). Each record also has `expiresAt`.
+The device flow and PAR need more methods, all optional: `saveDeviceCode`, `getDeviceCode` and `takeDeviceCode` (keyed by a hash of the user code), and `savePushedRequest`, `getPushedRequest` and `deletePushedRequest` (keyed by a hash of the request_uri). Each record also has `expiresAt`.
 
 `takeCode`, `takeRefreshToken` and `takeDeviceCode` must read and delete in one atomic step (`DELETE ... RETURNING`, `GETDEL`), or a code or refresh token can be redeemed twice by racing requests. Cloudflare KV is not atomic; use D1 or a Durable Object there.
 
@@ -149,7 +149,7 @@ User codes are 8 letters with no vowels (`BCDF-GHJK`) and live 10 minutes; the d
 
 ## Pushed authorization requests (PAR)
 
-Give the store `savePushedRequest` and `getPushedRequest` and `/par` (RFC 9126) is served: a client POSTs its authorization request there, authenticated like a token request, and sends the browser to `/authorize?client_id=…&request_uri=…`. A pushed request is checked when it is pushed, so errors come back as JSON instead of a redirect. Its `request_uri` lives 10 minutes, long enough for a trip through your login page, and works only with the client that pushed it. Clients without PAR keep working.
+Give the store `savePushedRequest` and `getPushedRequest` and `/par` (RFC 9126) is served: a client POSTs its authorization request there, authenticated like a token request, and sends the browser to `/authorize?client_id=…&request_uri=…`. A pushed request is checked when it is pushed, so errors come back as JSON instead of a redirect. Its `request_uri` lives 10 minutes, long enough for a trip through your login page, and works only with the client that pushed it. Add `deletePushedRequest` to make it single-use, as the RFC recommends: it is called once the request has led to a code, so the trip through your login page still works. Clients without PAR keep working.
 
 In your `authenticate` hook, read the request's parameters (`prompt`, `login_hint`...) from `params`, not from `request.url`, which has only the `request_uri`. They are the same when the browser comes back from your login page, so to honor `prompt=login`, remember that the user just signed in.
 

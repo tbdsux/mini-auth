@@ -91,6 +91,7 @@ const provider = new OidcProvider({
     takeDeviceCode: (id) => take(devices, id),
     savePushedRequest: (id, request) => void pushed.set(id, request),
     getPushedRequest: (id) => pushed.get(id),
+    deletePushedRequest: (id) => void pushed.delete(id),
   },
   async authenticate(request) {
     const session = await idp.get(request);
