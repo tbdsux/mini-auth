@@ -88,7 +88,7 @@ export async function hash(password: string, options: HashOptions = {}): Promise
   const params = resolve(options);
   const { pepper, maxLength = DEFAULT_MAX_LENGTH } = options;
 
-  if (password.length > maxLength) throw new Error(`password is longer than ${maxLength} characters`);
+  if (isTooLong(password, maxLength)) throw new Error(`password is longer than ${maxLength} characters`);
 
   if (pepper && (!PEPPER_ID.test(pepper.id) || typeof pepper.secret !== "string" || !pepper.secret))
     throw new Error("invalid pepper: id must be 1 to 16 letters or digits, secret a non-empty string");
@@ -117,7 +117,7 @@ export async function hash(password: string, options: HashOptions = {}): Promise
 export async function verify(password: string, stored: string, options: VerifyOptions = {}): Promise<boolean> {
   const parsed = parse(stored);
 
-  if (!parsed || password.length > (options.maxLength ?? DEFAULT_MAX_LENGTH)) return false;
+  if (isTooLong(password, options.maxLength) || !parsed) return false;
 
   const { k } = parsed.params;
   // A hash without `k` was made without a pepper, and is checked without one.
@@ -185,6 +185,13 @@ export async function isPwned(password: string, options: PwnedOptions = {}): Pro
   }
 
   return false;
+}
+
+function isTooLong(password: string, maxLength = DEFAULT_MAX_LENGTH): boolean {
+  // NaN (say, from an unset environment variable) would turn the limit off.
+  if (!(maxLength > 0)) throw new Error(`invalid maxLength: ${maxLength}`);
+
+  return password.length > maxLength;
 }
 
 /** The password's bytes for the key derivation: NFKC-normalized UTF-8, or its HMAC-SHA256 under the pepper. */

@@ -156,7 +156,7 @@ Hashes the password with a fresh random 16-byte salt and returns the [stored str
 Options for every algorithm:
 
 - `algorithm`: `"pbkdf2"` (default) or `"scrypt"`.
-- `maxLength`: default `256`. A password with a longer `length` throws. NFKC normalization and hashing cost grow with the length, so an unbounded password is a cheap way to burn server CPU.
+- `maxLength`: default `256`. A password with a longer `length` throws, and so does a `maxLength` that isn't a positive number. NFKC normalization and hashing cost grow with the length, so an unbounded password is a cheap way to burn server CPU.
 - `pepper`: `{ id, secret }`, see [Add a pepper](#add-a-pepper). Throws unless `id` is 1 to 16 letters or digits and `secret` is a non-empty string.
 
 Options for PBKDF2:
@@ -176,7 +176,7 @@ The scrypt defaults are OWASP's setting with the least memory (16 MiB). It throw
 
 Returns `true` when the password matches `stored`. The comparison is constant-time.
 
-- `maxLength`: default `256`. A longer password returns `false` without being hashed.
+- `maxLength`: default `256`. A longer password returns `false` without being hashed. A value that isn't a positive number throws.
 - `pepper`: one `{ id, secret }` or an array of them: the current pepper, and older ones while they are rotated out.
 
 It returns `false`, instead of throwing, for a malformed or unknown string: wrong prefix, bad base64, wrong key length, a salt shorter than 16 bytes, more than 2^32 - 1 iterations, or scrypt settings `hash` would refuse.

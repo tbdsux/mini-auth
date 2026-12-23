@@ -150,6 +150,12 @@ test("maxLength: hash throws and verify returns false for an over-long password"
 
   assert.equal(await verify(long, stored), false);
   assert.ok(await verify(long, stored, { maxLength: 300 }));
+
+  // NaN would turn the limit off.
+  for (const maxLength of [Number.NaN, 0, -1]) {
+    await assert.rejects(hash("pw", { ...fast, maxLength }), /invalid maxLength/);
+    await assert.rejects(verify("pw", stored, { maxLength }), /invalid maxLength/);
+  }
 });
 
 test("verify rejects a wrong password", async () => {
