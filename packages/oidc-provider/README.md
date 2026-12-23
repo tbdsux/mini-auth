@@ -22,7 +22,7 @@ const provider = new OidcProvider({
   keys: [JSON.parse(env.OIDC_SIGNING_KEY) as SigningJwk], // see "Signing keys"
   store, // see "Storage"
   // Called on /authorize after the client and redirect_uri check out.
-  async authenticate(request, { client, scopes }) {
+  async authenticate(request, { client, scopes, params }) {
     const user = await getSessionUser(request); // your own session
 
     if (!user) {
@@ -142,6 +142,8 @@ User codes are 8 letters with no vowels (`BCDF-GHJK`) and live 10 minutes; the d
 
 Give the store `savePushedRequest` and `getPushedRequest` and `/par` (RFC 9126) is served: a client POSTs its authorization request there, authenticated like a token request, and sends the browser to `/authorize?client_id=…&request_uri=…`. A pushed request is checked when it is pushed, so errors come back as JSON instead of a redirect. Its `request_uri` lives 10 minutes, long enough for a trip through your login page, and works only with the client that pushed it. Clients without PAR keep working.
 
+In your `authenticate` hook, read the request's parameters (`prompt`, `login_hint`...) from `params`, not from `request.url`, which has only the `request_uri`. They are the same when the browser comes back from your login page, so to honor `prompt=login`, remember that the user just signed in.
+
 ## Logout
 
 A `logout` hook enables `/logout` (OpenID Connect RP-Initiated Logout):
@@ -190,7 +192,7 @@ Reads `Authorization: Bearer` or `DPoP`, and checks the signature, issuer, expir
 
 - Implicit and hybrid flows (`response_type` other than `code`), `response_mode` other than `query`.
 - Dynamic client registration, consent screens, SAML.
-- `prompt` (including `prompt=none` silent sign-in), `max_age`, `login_hint`, `acr`: they reach your `authenticate` hook in the request URL; the provider does not act on them.
+- `prompt` (including `prompt=none` silent sign-in), `max_age`, `login_hint`, `acr_values`: they reach your `authenticate` hook in `params`; the provider does not act on them.
 - Request objects (JAR), requiring PAR, `private_key_jwt` and mTLS client auth, front- and back-channel logout.
 - DPoP server nonces and `jti` replay tracking: a proof can be replayed within its 60 seconds, for the same method, URL and token. The `dpop_jkt` authorization parameter.
 - `slow_down` in the device flow: polls are not timed, so a device polling too fast is not told to back off.

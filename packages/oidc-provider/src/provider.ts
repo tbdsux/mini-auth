@@ -115,8 +115,12 @@ export interface OidcProviderOptions {
   /**
    * Called on `/authorize` once the client and redirect_uri are valid. Return the logged-in user,
    * or a Response (e.g. a redirect to your login page that comes back to this same URL).
+   * `params` is the whole authorization request, such as `prompt` or `login_hint`: a pushed one is not in the URL.
    */
-  authenticate: (request: Request, context: { client: Client; scopes: string[] }) => Awaitable<User | Response>;
+  authenticate: (
+    request: Request,
+    context: { client: Client; scopes: string[]; params: URLSearchParams },
+  ) => Awaitable<User | Response>;
   /** Claims for the id_token and `/userinfo`, such as `email` or `name`, for the granted scopes. */
   claims?: (sub: string, scopes: string[]) => Awaitable<Record<string, unknown>>;
   /** Defaults to `openid`, `profile`, `email` and `offline_access`. Requests for other scopes fail with `invalid_scope`. */
@@ -354,7 +358,7 @@ export class OidcProvider {
     }
 
     const { client, redirectUri, scopes, codeChallenge } = checked;
-    const user = await this.options.authenticate(request, { client, scopes });
+    const user = await this.options.authenticate(request, { client, scopes, params });
 
     if (user instanceof Response) return user;
 

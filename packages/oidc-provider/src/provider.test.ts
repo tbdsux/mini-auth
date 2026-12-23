@@ -74,6 +74,7 @@ function setup(keys: SigningJwk[]) {
   const devices = new Map<string, DeviceCode>();
   const pushed = new Map<string, PushedRequest>();
   const logouts: LogoutContext[] = [];
+  const authenticated: URLSearchParams[] = [];
 
   const provider = new OidcProvider({
     issuer,
@@ -96,7 +97,9 @@ function setup(keys: SigningJwk[]) {
 
       return context.redirectUri ? Response.redirect(context.redirectUri, 302) : new Response("Signed out");
     },
-    authenticate: (request) => {
+    authenticate: (request, { params }) => {
+      authenticated.push(params);
+
       const user = request.headers.get("cookie")?.match(/user=(\w+)/)?.[1];
 
       return user ? { sub: user } : Response.redirect("http://localhost/login", 302);
@@ -115,7 +118,7 @@ function setup(keys: SigningJwk[]) {
       fetch,
     });
 
-  return { provider, fetch, client, codes, devices, pushed, logouts };
+  return { provider, fetch, client, codes, devices, pushed, logouts, authenticated };
 }
 
 /** Runs the authorize step as a logged-in user and returns the redirect back to the client. */
@@ -630,6 +633,23 @@ test("PAR: the authorization URL carries only client_id and request_uri", async 
   // A bad request fails at the push, as an error the client sees, not a redirect.
   await assert.rejects(web.authorize({ redirectUri, scopes: ["admin"], par: true }), { code: "invalid_scope" });
   await assert.rejects(web.authorize({ redirectUri: `${redirectUri}/evil`, par: true }), { code: "invalid_request" });
+});
+
+test("authenticate gets the request's parameters from the query, a form body or a pushed request", async () => {
+  const { fetch, client, authenticated } = setup([await generateKey("ES256", "k1")]);
+  const web = client("web", "s3cret:+&");
+  const params = { prompt: "login", login_hint: "alice@example.com" };
+  const direct = await web.authorize({ redirectUri, params });
+  const pushed = await web.authorize({ redirectUri, params, par: true });
+
+  await fetch(direct.url);
+  await fetch(`${issuer}/authorize`, { method: "POST", body: direct.url.searchParams });
+  await fetch(pushed.url);
+
+  assert.deepEqual(
+    authenticated.map((query) => [query.get("prompt"), query.get("login_hint"), query.get("state")]),
+    [direct, direct, pushed].map(({ state }) => ["login", "alice@example.com", state]),
+  );
 });
 
 test("DPoP: tokens bound to the client's key work only with proofs from it", async () => {
