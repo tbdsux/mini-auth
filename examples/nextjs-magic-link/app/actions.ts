@@ -23,10 +23,14 @@ import {
 const TTL = 10 * 60;
 const MAX_ATTEMPTS = 5;
 
-export async function sendLogin(form: FormData) {
-  const email = String(form.get("email") ?? "")
+function readEmail(form: FormData): string {
+  return String(form.get("email") ?? "")
     .trim()
     .toLowerCase();
+}
+
+export async function sendLogin(form: FormData) {
+  const email = readEmail(form);
 
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) redirect("/?error=email");
 
@@ -45,7 +49,7 @@ export async function sendLogin(form: FormData) {
 }
 
 export async function signInWithCode(form: FormData) {
-  const email = String(form.get("email"));
+  const email = readEmail(form);
   const code = String(form.get("code") ?? "").trim();
 
   // Count the attempt before checking, so guesses are limited even when they race. It counts per email, so a new code
