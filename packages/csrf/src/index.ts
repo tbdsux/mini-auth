@@ -60,7 +60,10 @@ export function verifyOrigin(request: RequestLike, options: CsrfOptions = {}): b
   if (origin === undefined) return true;
 
   // A browser without Sec-Fetch-Site. Hosts only: behind a proxy that terminates TLS the request URL says http.
-  return URL.canParse(origin) && new URL(origin).host === host(request);
+  const source = /^https?:/i.test(origin) ? URL.parse(origin) : null;
+
+  // Parsed with the Origin's scheme too, so a Host with that scheme's default port or uppercase letters still matches.
+  return source !== null && URL.parse(`${source.protocol}//${host(request) ?? ""}`)?.host === source.host;
 }
 
 function isWeb(request: RequestLike): request is WebRequest {

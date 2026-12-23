@@ -35,7 +35,7 @@ Next.js server actions already check `Origin` themselves; this is for your own r
 - **`Sec-Fetch-Site: same-origin`**, and **`none`** (a navigation the user started, such as a bookmark).
 - **An `Origin` in `trustedOrigins`.**
 - **Requests with neither header.** Browsers send at least one on a cross-origin POST, so these come from curl, servers and webhooks, which can't carry someone else's cookies.
-- **Without `Sec-Fetch-Site`, an `Origin` whose host matches the request's.** Older browsers (Safari before 16.4) send only `Origin`. Only hosts are compared, since behind a proxy that terminates TLS the app sees `http://`. A web `Request`'s host comes from its URL; a Node request's from its `Host` header.
+- **Without `Sec-Fetch-Site`, an `Origin` whose host matches the request's.** Older browsers (Safari before 16.4) send only `Origin`. Only hosts are compared, since behind a proxy that terminates TLS the app sees `http://`. A web `Request`'s host comes from its URL; a Node request's from its `Host` header. Letter case and the scheme's default port (`example.com:443`, which some proxies send) make no difference.
 
 Everything else returns `false`: `Sec-Fetch-Site: same-site` or `cross-site`, and an `Origin` for another host, port or `null` (sandboxed iframes).
 

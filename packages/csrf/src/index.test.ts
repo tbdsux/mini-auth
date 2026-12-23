@@ -83,3 +83,27 @@ test("Node and Express requests: plain header objects, host from the Host header
   // A client-sent header named "get" must not be mistaken for Headers.get.
   assert.equal(verifyOrigin(nodePost({ host: "bank.example", get: "x", "sec-fetch-site": "cross-site" })), false);
 });
+
+test("without Sec-Fetch-Site, the host matches with its default port or in another letter case", () => {
+  // nginx's `proxy_set_header Host $host:$server_port` sends the port along.
+  for (const host of ["bank.example:443", "Bank.Example"]) {
+    assert.ok(verifyOrigin(nodePost({ host, origin: "https://bank.example" })), host);
+    assert.ok(
+      verifyOrigin(
+        new Request(`http://${host}/transfer`, { method: "POST", headers: { origin: "https://bank.example" } }),
+      ),
+      host,
+    );
+  }
+
+  assert.ok(verifyOrigin(nodePost({ host: "localhost:3000", origin: "http://localhost:3000" })));
+  // Port 80 is not https's default, so it is another origin.
+  assert.equal(verifyOrigin(nodePost({ host: "bank.example:80", origin: "https://bank.example" })), false);
+  assert.equal(verifyOrigin(nodePost({ host: "bank.example:8443", origin: "https://bank.example" })), false);
+});
+
+test("without Sec-Fetch-Site, only http and https origins can match", () => {
+  assert.equal(verifyOrigin(nodePost({ host: "", origin: "file:///x" })), false);
+  assert.equal(verifyOrigin(nodePost({ host: "localhost", origin: "capacitor://localhost" })), false);
+  assert.equal(verifyOrigin(nodePost({ host: "", origin: "https://bank.example" })), false);
+});
