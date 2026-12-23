@@ -54,6 +54,7 @@ A CSRF token proves a form came from your page. `Sec-Fetch-Site` says the same t
 - **XSS.** Script running on your own origin sends same-origin requests; no CSRF defense stops that.
 - **GET handlers that change state.** They pass, by design.
 - **Browsers that send neither header.** Only very old ones; they pass like any non-browser client.
+- **Your own host over plain http, in browsers without `Sec-Fetch-Site`.** Since only hosts are compared, a page someone on the network serves as `http://app.example.com` passes for `https://app.example.com`. Send `Strict-Transport-Security`, so browsers never load it.
 - **CORS.** This decides whether to act on a request, not which responses another origin may read.
 
 ## Runtimes
