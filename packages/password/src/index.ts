@@ -175,7 +175,12 @@ export async function isPwned(password: string, options: PwnedOptions = {}): Pro
     redirect: "manual",
   });
 
-  if (!res.ok) throw new Error(`Pwned Passwords API answered ${res.status}`);
+  if (!res.ok) {
+    // Free the connection: an unread body keeps it open in Node and Workers.
+    await res.body?.cancel();
+
+    throw new Error(`Pwned Passwords API answered ${res.status}`);
+  }
 
   // One "SUFFIX:COUNT" per line.
   for (const line of (await res.text()).split("\n")) {

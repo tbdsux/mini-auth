@@ -237,7 +237,11 @@ test("isPwned sends only a 5-character SHA-1 prefix and matches the suffix", asy
 
 test("isPwned ignores zero-count padding entries and throws on API errors", async () => {
   assert.equal(await isPwned("password", { fetch: async () => new Response(`${PASSWORD_SUFFIX}:0\r\n`) }), false);
-  await assert.rejects(isPwned("password", { fetch: async () => new Response("", { status: 503 }) }), /503/);
+
+  const down = new Response("try later", { status: 503 });
+
+  await assert.rejects(isPwned("password", { fetch: async () => down }), /503/);
+  assert.equal(down.bodyUsed, true, "the error's body is released");
   // A redirect is not followed: with `redirect: "manual"` it is a non-ok response.
   await assert.rejects(isPwned("password", { fetch: async () => new Response(null, { status: 302 }) }), /302/);
 });
