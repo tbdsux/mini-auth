@@ -20,16 +20,20 @@ export async function checkDpop(request: Request, accessToken?: string): Promise
   if (!verified) return undefined;
 
   const { jwk, payload } = verified;
+  const { iat, htu } = payload;
+
+  if (typeof iat !== "number" || typeof htu !== "string") return undefined;
+
   const { origin, pathname } = new URL(request.url);
-  const htu = URL.parse(String(payload.htu));
-  const age = Math.floor(Date.now() / 1000) - Number(payload.iat);
+  const target = URL.parse(htu);
+  const age = Math.floor(Date.now() / 1000) - iat;
 
   if (
     typeof payload.jti !== "string" ||
     !payload.jti ||
     payload.htm !== request.method ||
     // The URL without query and fragment, compared after normalizing (§4.3, check 9).
-    `${htu?.origin}${htu?.pathname}` !== `${origin}${pathname}` ||
+    `${target?.origin}${target?.pathname}` !== `${origin}${pathname}` ||
     !(Math.abs(age) <= PROOF_WINDOW) ||
     (accessToken !== undefined && payload.ath !== base64UrlEncode(await sha256(accessToken)))
   ) {

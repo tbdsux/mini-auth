@@ -135,6 +135,10 @@ async function signIn(fetch: typeof globalThis.fetch, c: OAuth2Client, scopes = 
   return c.callback((await authorize(fetch, url)).location, { redirectUri, state, codeVerifier, nonce });
 }
 
+function encode(value: object): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
 function payloadOf(jwt: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString());
 }
@@ -720,4 +724,35 @@ test("DPoP: tokens bound to the client's key work only with proofs from it", asy
   });
 
   assert.equal((await bad.json()).error, "invalid_dpop_proof");
+});
+
+test("DPoP proofs with a crit header, or an iat or htu of another type, are refused", async () => {
+  const { fetch } = setup([await generateKey("ES256", "k1")]);
+  const { privateKey, publicKey } = await ecKeyPair();
+  const { kty, crv, x, y } = await crypto.subtle.exportKey("jwk", publicKey);
+  const iat = Math.floor(Date.now() / 1000);
+
+  const request = async (header: object, claims: object) => {
+    const data = `${encode({ typ: "dpop+jwt", alg: "ES256", jwk: { kty, crv, x, y }, ...header })}.${encode({ jti: "j", htm: "POST", htu: `${issuer}/token`, iat, ...claims })}`;
+    const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, Buffer.from(data));
+    const res = await fetch(`${issuer}/token`, {
+      method: "POST",
+      headers: { ...basic("worker", "w"), dpop: `${data}.${Buffer.from(signature).toString("base64url")}` },
+      body: new URLSearchParams({ grant_type: "client_credentials" }),
+    });
+
+    return (await res.json()) as { error?: string; token_type?: string };
+  };
+
+  assert.equal((await request({}, {})).token_type, "DPoP");
+  // RFC 9449 §4.3: the query and fragment are ignored, not refused.
+  assert.equal((await request({}, { htu: `${issuer}/token?a=b#c` })).token_type, "DPoP");
+
+  for (const [header, claims] of [
+    [{ crit: ["exp"] }, {}],
+    [{}, { iat: String(iat) }],
+    [{}, { htu: [`${issuer}/token`] }],
+  ] as const) {
+    assert.equal((await request(header, claims)).error, "invalid_dpop_proof");
+  }
 });

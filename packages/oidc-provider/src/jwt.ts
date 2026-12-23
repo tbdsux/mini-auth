@@ -102,7 +102,8 @@ async function verifyWith(
     // hasOwn, so an alg like "constructor" never reaches ALGORITHMS' prototype.
     if (rest.length || !isObject(parsed) || parsed.typ !== typ || typeof parsed.alg !== "string") return undefined;
 
-    if (!Object.hasOwn(ALGORITHMS, parsed.alg)) return undefined;
+    // RFC 7515 §4.1.11: `crit` names extensions that must be understood, and none are.
+    if (!Object.hasOwn(ALGORITHMS, parsed.alg) || parsed.crit !== undefined) return undefined;
 
     const { alg } = parsed;
     const key = await keyFor({ ...parsed, alg });
