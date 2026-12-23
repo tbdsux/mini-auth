@@ -448,3 +448,40 @@ test("authorize and logoutUrl refuse endpoints that are not https", async () => 
     await assert.rejects(client.logoutUrl(), /must use https/);
   }
 });
+
+test("requests carry a timeout, and pollDeviceToken's signal cancels a poll in flight", { timeout: 5000 }, async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const polled = Promise.withResolvers<void>();
+  const client = new OAuth2Client({
+    clientId: "c",
+    tokenEndpoint: "https://as.test/token",
+    // Answers client_credentials; hangs on a device poll until it is aborted.
+    fetch: (_input, init) => {
+      signals.push(init?.signal);
+
+      if (String(init?.body).includes("client_credentials")) {
+        return Promise.resolve(Response.json({ access_token: "at" }));
+      }
+
+      polled.resolve();
+
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    },
+  });
+
+  await client.clientCredentials();
+  assert.ok(signals[0] instanceof AbortSignal);
+
+  const controller = new AbortController();
+  const device = { deviceCode: "d", userCode: "u", verificationUri: "https://as.test/device" };
+  const poll = client.pollDeviceToken(
+    { ...device, expiresAt: new Date(Date.now() + 60_000), interval: 0.001 },
+    { signal: controller.signal },
+  );
+
+  await polled.promise;
+  controller.abort(new Error("user gave up"));
+  await assert.rejects(poll, /user gave up/);
+});

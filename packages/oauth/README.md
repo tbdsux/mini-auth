@@ -4,6 +4,8 @@ Opinionated, zero-dependency OAuth2 client for Node 24+ and edge runtimes. Built
 
 Opinions: PKCE (S256) and `state` are always on, endpoints come from discovery, requests need https (plain `http:` only on localhost) and never follow redirects, and protocol failures (server errors, a bad `state` or `iss`, an invalid id_token) are an `OAuth2Error` with a `code`. Setup and discovery problems, such as a missing endpoint or a non-https URL, throw a plain `Error`.
 
+Every request to the server times out after 30 seconds, with the `TimeoutError` of `AbortSignal.timeout`. The timeout is the `signal` in the `init` your own `fetch` option gets: pass it on, or replace it for another limit.
+
 ## Install
 
 ```sh
@@ -356,7 +358,7 @@ console.log(`Open ${device.verificationUri} and enter ${device.userCode}`); // o
 const tokens = await client.pollDeviceToken(device, { signal }); // resolves once the user approves
 ```
 
-`pollDeviceToken` waits `interval` seconds between polls, 5 more after each `slow_down`, and keeps going through `authorization_pending`. It throws an `OAuth2Error` for `access_denied` or `expired_token`, and `signal`'s reason when it aborts. An id_token is verified (without a nonce, which the device flow doesn't have). Set `deviceAuthorizationEndpoint` for servers without discovery.
+`pollDeviceToken` waits `interval` seconds between polls, 5 more after each `slow_down`, and keeps going through `authorization_pending`. It throws an `OAuth2Error` for `access_denied` or `expired_token`, and `signal`'s reason when it aborts, which also cancels a poll in flight. An id_token is verified (without a nonce, which the device flow doesn't have). Set `deviceAuthorizationEndpoint` for servers without discovery.
 
 ## Logout
 

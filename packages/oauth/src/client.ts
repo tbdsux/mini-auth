@@ -127,6 +127,9 @@ export interface CallbackChecks {
   nonce?: string;
 }
 
+// A server that hangs must not hang the caller's request handler with it.
+const TIMEOUT_MS = 30_000;
+
 const RESERVED_PARAMS = new Set([
   "nonce",
   "response_type",
@@ -398,10 +401,10 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
       }
 
       try {
-        const tokens = await this.#grant({
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-          device_code: authorization.deviceCode,
-        });
+        const tokens = await this.#grant(
+          { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: authorization.deviceCode },
+          options.signal,
+        );
 
         if (tokens.idToken) tokens.idTokenClaims = await this.verifyIdToken(tokens.idToken);
 
@@ -432,7 +435,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     return withQuery(await this.#endpoint("end_session_endpoint"), query);
   }
 
-  /** Fetches for provider APIs: uses the configured `fetch`, requires https and refuses redirects. */
+  /** Fetches for provider APIs: uses the configured `fetch`, requires https, refuses redirects and times out. */
   protected fetch(url: string, init: RequestInit = {}): Promise<Response> {
     return fetchNoRedirect(this.#fetch, url, init);
   }
@@ -488,15 +491,15 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     return url;
   }
 
-  async #grant(params: Record<string, string | undefined>): Promise<OAuth2Tokens<Claims>> {
+  async #grant(params: Record<string, string | undefined>, signal?: AbortSignal): Promise<OAuth2Tokens<Claims>> {
     const body = new URLSearchParams();
 
     for (const [key, value] of Object.entries(params)) if (value) body.set(key, value);
 
-    return parseTokens(await this.#post(await this.#endpoint("token_endpoint"), body));
+    return parseTokens(await this.#post(await this.#endpoint("token_endpoint"), body, signal));
   }
 
-  async #post(url: string, body: URLSearchParams): Promise<Record<string, unknown>> {
+  async #post(url: string, body: URLSearchParams, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const { clientId } = this.options;
     const clientSecret = typeof this.#clientSecret === "function" ? await this.#clientSecret() : this.#clientSecret;
     const method = this.options.authMethod ?? (clientSecret ? "client_secret_basic" : "none");
@@ -520,7 +523,7 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
     const send = async () => {
       if (dpop) headers.dpop = await dpop.proof("POST", url);
 
-      const res = await fetchNoRedirect(this.#fetch, url, { method: "POST", headers, body });
+      const res = await fetchNoRedirect(this.#fetch, url, { method: "POST", headers, body, signal });
 
       dpop?.saveNonce(url, res);
 
@@ -559,7 +562,9 @@ function parseEndpoint(endpoint: string): URL {
 async function fetchNoRedirect(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
   parseEndpoint(url);
 
-  const res = await fetchFn(url, { ...init, redirect: "manual" });
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const res = await fetchFn(url, { ...init, signal, redirect: "manual" });
 
   // Browsers and Deno hide a manual redirect as an opaque response with status 0.
   if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
