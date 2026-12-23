@@ -27,6 +27,7 @@ export interface MicrosoftClaims extends IdTokenClaims {
   name?: string;
 }
 
+/** `tid` in lowercase. */
 function admits(tenant: string, tid: string): boolean {
   if (tenant === "consumers") return tid === CONSUMERS;
 
@@ -56,7 +57,9 @@ export class MicrosoftClient extends OidcProvider<MicrosoftClaims> {
             // The issuer embeds the account's tenant, so it is checked against the token's own `tid`.
             // `consumers`, `organizations` or a tenant ID must also match.
             idTokenIssuers: (iss, claims) =>
-              typeof claims.tid === "string" && iss === `${AUTHORITY}/${claims.tid}/v2.0` && admits(tenant, claims.tid),
+              typeof claims.tid === "string" &&
+              iss === `${AUTHORITY}/${claims.tid}/v2.0` &&
+              admits(tenant, claims.tid.toLowerCase()),
           },
     );
     this.#domain =
@@ -66,7 +69,7 @@ export class MicrosoftClient extends OidcProvider<MicrosoftClaims> {
   override async verifyIdToken(idToken: string, options?: { nonce?: string }): Promise<MicrosoftClaims> {
     const claims = await super.verifyIdToken(idToken, options);
 
-    if (this.#domain && claims.tid !== (await this.#resolveTenantId(this.#domain))) {
+    if (this.#domain && claims.tid?.toLowerCase() !== (await this.#resolveTenantId(this.#domain))) {
       throw new OAuth2Error("invalid_id_token", `id_token is not from the ${this.#domain} tenant`);
     }
 

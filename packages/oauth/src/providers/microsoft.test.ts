@@ -94,3 +94,18 @@ test("consumers and organizations admit only their kind of account", async () =>
   await organizations.verifyIdToken(idToken(contoso));
   await assert.rejects(organizations.verifyIdToken(idToken(personal)), /not an accepted issuer/);
 });
+
+test("tid is compared in any letter case", async () => {
+  const personal = "9188040D-6C67-4C5B-B112-36A304B66DAD";
+  const organizations = new MicrosoftClient({ clientId: "app", tenant: "organizations", fetch });
+
+  await assert.rejects(organizations.verifyIdToken(idToken(personal)), /not an accepted issuer/);
+
+  for (const [tenant, tid] of [
+    ["consumers", personal],
+    [contoso, contoso.toUpperCase()],
+    ["contoso.onmicrosoft.com", contoso.toUpperCase()],
+  ] as const) {
+    await new MicrosoftClient({ clientId: "app", tenant, fetch }).verifyIdToken(idToken(tid));
+  }
+});
