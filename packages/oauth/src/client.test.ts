@@ -434,3 +434,17 @@ test("DPoP: proofs on token requests, retried once with the server's nonce", asy
 
   assert.throws(() => createDPoP(rsa), /P-256/);
 });
+
+test("authorize and logoutUrl refuse endpoints that are not https", async () => {
+  for (const endpoint of ["http://as.test/x", "javascript:alert(1)//"]) {
+    const client = new OAuth2Client({
+      issuer: "https://as.test",
+      clientId: "c",
+      fetch: async () =>
+        Response.json({ issuer: "https://as.test", authorization_endpoint: endpoint, end_session_endpoint: endpoint }),
+    });
+
+    await assert.rejects(client.authorize({ redirectUri }), /must use https/);
+    await assert.rejects(client.logoutUrl(), /must use https/);
+  }
+});

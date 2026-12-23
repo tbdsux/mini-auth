@@ -540,17 +540,24 @@ export class OAuth2Client<Claims extends IdTokenClaims = IdTokenClaims> {
   }
 }
 
+/** Parses an endpoint, which must be https (plain http is for local emulators). */
+function parseEndpoint(endpoint: string): URL {
+  const url = new URL(endpoint);
+  const { protocol, hostname } = url;
+
+  if (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname))) {
+    throw new Error(`${endpoint} must use https`);
+  }
+
+  return url;
+}
+
 /**
- * Fetches over https only (plain http is for local emulators) and without following redirects:
- * either could send credentials or trust to another host.
+ * Fetches over https only and without following redirects: either could send credentials or trust to another host.
  * Uses `manual` and rejects 3xx, since edge runtimes (Cloudflare Workers) don't support `redirect: "error"`.
  */
 async function fetchNoRedirect(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
-  const { protocol, hostname } = new URL(url);
-
-  if (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname))) {
-    throw new Error(`${url} must use https`);
-  }
+  parseEndpoint(url);
 
   const res = await fetchFn(url, { ...init, redirect: "manual" });
 
@@ -633,7 +640,7 @@ function parseTokens<Claims extends IdTokenClaims>(data: Record<string, unknown>
 
 /** Appends params to an endpoint, keeping its existing query text as-is (some providers sign it). */
 function withQuery(endpoint: string, params: URLSearchParams): URL {
-  const url = new URL(endpoint);
+  const url = parseEndpoint(endpoint);
   const kept = url.search
     .slice(1)
     .split("&")
