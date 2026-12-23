@@ -1,5 +1,6 @@
 // Runs the built library inside workerd (Cloudflare Workers' runtime) via Miniflare. Needs `pnpm build` first.
 import assert from "node:assert/strict";
+import { globSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Miniflare } from "miniflare";
 import { verify } from "../src/index.ts";
@@ -7,13 +8,26 @@ import { verify } from "../src/index.ts";
 let worker: Miniflare;
 
 before(() => {
+  const root = new URL("..", import.meta.url).pathname;
+  // Miniflare doesn't follow imports: it needs every module the worker may load.
+  const paths = globSync(["test/edge-worker.js", "dist/**/*.js"], { cwd: root });
+
   worker = new Miniflare({
-    modules: true,
-    modulesRoot: new URL("..", import.meta.url).pathname,
-    // The package is `"type": "module"`, which Miniflare doesn't read; bundlers like Wrangler do.
-    modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
-    scriptPath: new URL("edge-worker.js", import.meta.url).pathname,
-    compatibilityDate: "2026-07-01",
+    workers: [
+      {
+        config: {
+          name: "edge",
+          compatibilityDate: "2026-07-01",
+          manifest: {
+            mainModule: "test/edge-worker.js",
+            modulesRoot: root,
+            modules: Object.fromEntries(
+              paths.map((path) => [path, { type: "esm" as const, contents: readFileSync(root + path, "utf8") }]),
+            ),
+          },
+        },
+      },
+    ],
   });
 });
 

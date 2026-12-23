@@ -32,7 +32,7 @@
     "@tbdhdev/auth-core": "workspace:*",
     "@types/node": "^24.19.2",
     "emulate": "^0.14.0",
-    "miniflare": "^4.20260730.0",
+    "miniflare": "^5.20261217.1",
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2"
   },
