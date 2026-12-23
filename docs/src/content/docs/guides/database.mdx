@@ -29,6 +29,7 @@ Where this schema differs from Better Auth's on purpose:
 - `two_factor.last_step`: one extra column, the last time step `verifyTotp` accepted, which stops a code being used twice. Better Auth allows extra columns.
 - `passkey.counter` is a `bigint`, not an `integer`: a WebAuthn sign count is unsigned 32-bit, and the top half of that range does not fit a signed `integer`.
 - A unique index on `account (provider_id, account_id)`, so one provider account can't be linked twice. Better Auth only indexes `user_id`.
+- The index on `passkey (credential_id)` is unique, so a credential id can't be registered by two users (WebAuthn §7.1). Better Auth's is a plain index.
 - The `oidc_*` tables belong to `@tbdhdev/auth-oidc-provider`; Better Auth's OAuth provider plugin is a different design.
 - Column names are snake_case, as Better Auth's Drizzle generator writes them. Its Kysely migrations and Prisma generator keep camelCase column names instead; the field names in code are the same either way.
 
@@ -152,7 +153,7 @@ export const passkey = pgTable(
     createdAt: timestamp("created_at"),
     aaguid: text("aaguid"),
   },
-  (t) => [index("passkey_user_id_idx").on(t.userId), index("passkey_credential_id_idx").on(t.credentialID)],
+  (t) => [index("passkey_user_id_idx").on(t.userId), uniqueIndex("passkey_credential_id_uidx").on(t.credentialID)],
 );
 
 export const apikey = pgTable(
@@ -351,7 +352,7 @@ model Passkey {
   name         String?
   publicKey    String    @map("public_key")
   userId       String    @map("user_id")
-  credentialID String    @map("credential_id")
+  credentialID String    @unique @map("credential_id")
   counter      BigInt // a sign count is unsigned 32-bit
   deviceType   String    @map("device_type")
   backedUp     Boolean   @map("backed_up")
@@ -361,7 +362,6 @@ model Passkey {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-  @@index([credentialID])
   @@map("passkey")
 }
 
@@ -537,7 +537,7 @@ CREATE TABLE passkey (
   aaguid text
 );
 CREATE INDEX passkey_user_id_idx ON passkey (user_id);
-CREATE INDEX passkey_credential_id_idx ON passkey (credential_id);
+CREATE UNIQUE INDEX passkey_credential_id_uidx ON passkey (credential_id);
 
 CREATE TABLE apikey (
   id text PRIMARY KEY,

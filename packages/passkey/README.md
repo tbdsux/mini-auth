@@ -44,6 +44,8 @@ await db.insert(passkey).values({ ...row, userId: user.id, name: "MacBook" });
 
 `row` holds `id` (`crypto.randomUUID()`), `credentialID` and `publicKey` (base64url), `counter` (the sign count), `deviceType`, `backedUp`, `transports` (comma-separated, e.g. `"internal,hybrid"`), `aaguid` and `createdAt`. Add what only you know: `userId` and `name`.
 
+Give `credentialID` a unique index, and refuse the registration when the insert hits it (WebAuthn §7.1). With a `none` attestation nothing proves who holds a credential, so without the index someone could register another user's `credentialID` under their own account.
+
 - `deviceType` is `"multiDevice"` when the authenticator says the passkey can be synced or backed up (the `BE` flag), like those in iCloud Keychain, Google Password Manager or a password manager, and `"singleDevice"` when it is bound to one device, like most security keys.
 - `backedUp` is whether it is backed up right now (the `BS` flag). A single-device passkey is never backed up; one that claims to be is rejected. Use these to suggest adding a second passkey when the only one is not backed up.
 - `aaguid` is the authenticator model's UUID, all zeros when it does not say. Only a verified attestation makes it trustworthy (see [Attestation](#attestation)).
