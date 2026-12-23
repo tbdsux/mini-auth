@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 // The client under test is @tbdhdev/auth-oauth's source, so this needs no build of it.
 import { createAuthFetch, createDPoP, OAuth2Client, OAuth2Error } from "../../oauth/src/index.ts";
@@ -40,6 +41,15 @@ const clients: Client[] = [
   },
   // A CLI: public, signs in with the device flow.
   { clientId: "cli", redirectUris: [], deviceAuthorization: true },
+  // Its secret, "hashed-secret", is stored only as a hash.
+  {
+    clientId: "hashed",
+    clientSecretHash: createHash("sha256").update("hashed-secret").digest("base64url"),
+    redirectUris: [],
+    clientCredentialsScopes: ["invoices:read"],
+  },
+  // An unset env var, hashed: still an empty secret, which must never authenticate.
+  { clientId: "blank-hash", clientSecretHash: createHash("sha256").update("").digest("base64url"), redirectUris: [] },
 ];
 
 async function generateKey(alg: "ES256" | "RS256", kid: string): Promise<SigningJwk> {
@@ -388,6 +398,26 @@ test("client_credentials: an access token only, within the client's scopes", asy
   }
 });
 
+test("a client's secret can be stored as its SHA-256", async () => {
+  const { fetch, client } = setup([await generateKey("ES256", "k1")]);
+
+  assert.ok((await client("hashed", "hashed-secret").clientCredentials()).accessToken);
+  await assert.rejects(client("hashed", "wrong").clientCredentials(), { code: "invalid_client" });
+
+  // The hash itself is not a secret, and a client with one is confidential.
+  const { clientSecretHash } = clients.find((c) => c.clientId === "hashed")!;
+
+  await assert.rejects(client("hashed", clientSecretHash).clientCredentials(), { code: "invalid_client" });
+  await assert.rejects(client("hashed").clientCredentials(), { code: "invalid_client" });
+
+  const blank = await fetch(`${issuer}/token`, {
+    method: "POST",
+    headers: basic("blank-hash", ""),
+    body: new URLSearchParams({ grant_type: "client_credentials" }),
+  });
+
+  assert.equal((await blank.json()).error, "invalid_client");
+});
 
 test("an empty nonce counts as left out", async () => {
   const { fetch, client } = setup([await generateKey("ES256", "k1")]);

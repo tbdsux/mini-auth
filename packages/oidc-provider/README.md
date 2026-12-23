@@ -86,6 +86,15 @@ const clients = [
 
 A client must use the auth method it is registered with. Secrets are compared in constant time.
 
+To keep secrets out of your database, store `clientSecretHash` instead of `clientSecret`: the secret's SHA-256, unpadded base64url. Generate a long random secret, show it once, and keep only the hash. SHA-256 is fast to guess against, so never use a secret a person made up:
+
+```ts
+import { createHash, randomBytes } from "node:crypto";
+
+const secret = randomBytes(32).toString("base64url"); // give this to the client
+const clientSecretHash = createHash("sha256").update(secret).digest("base64url"); // store this
+```
+
 Only clients with `clientCredentialsScopes` may use the client credentials grant, and only if they are confidential (not `tokenEndpointAuthMethod: "none"`). They may request any of those scopes, and get all of them when they send no `scope`; `openid` is always refused, as there is no user. These scopes need not be in the provider's `scopes`. With [@tbdhdev/auth-oauth](../oauth): `await client.clientCredentials({ scopes: ["invoices:read"] })`.
 
 ## Storage
@@ -186,7 +195,7 @@ Reads `Authorization: Bearer` or `DPoP`, and checks the signature, issuer, expir
 
 ## Errors
 
-`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token`, `/revoke`, `/introspect`, `/par` and `/device_authorization` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `unsupported_token_type`, `invalid_dpop_proof`, `invalid_request` (400), plus the device flow's `authorization_pending`, `access_denied` and `expired_token`. An unknown or expired `request_uri` at `/authorize` answers 400 `invalid_request_uri` without redirecting. A client registered with an empty `clientSecret` never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
+`/authorize` with an unknown `client_id` or unregistered `redirect_uri` answers 400 JSON and never redirects (RFC 6749 §4.1.2.1). Other authorization errors (`unsupported_response_type`, `invalid_scope`, missing PKCE) redirect back with `error`, `error_description`, `state` and `iss` (RFC 9207). `/token`, `/revoke`, `/introspect`, `/par` and `/device_authorization` errors are RFC 6749 §5.2 JSON: `invalid_client` (401), `invalid_grant`, `invalid_scope`, `unauthorized_client`, `unsupported_grant_type`, `unsupported_token_type`, `invalid_dpop_proof`, `invalid_request` (400), plus the device flow's `authorization_pending`, `access_denied` and `expired_token`. An unknown or expired `request_uri` at `/authorize` answers 400 `invalid_request_uri` without redirecting. A client registered with an empty `clientSecret`, or the hash of one, never authenticates. Codes and refresh tokens are rejected from their `expiresAt` second on. `/userinfo` responses send `Cache-Control: no-store`; it answers 401 `invalid_token` or 403 `insufficient_scope` with a `WWW-Authenticate` challenge (RFC 6750).
 
 ## Not supported
 

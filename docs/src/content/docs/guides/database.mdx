@@ -199,7 +199,7 @@ export const rateLimit = pgTable("rate_limit", {
 // one JSON document: a column would turn an unset `jkt` into null, which the provider reads as a DPoP binding.
 export const oidcClient = pgTable("oidc_client", {
   clientId: text("client_id").primaryKey(),
-  clientSecret: text("client_secret"), // null for public clients
+  clientSecretHash: text("client_secret_hash"), // the secret's SHA-256, base64url; null for public clients
   redirectUris: text("redirect_uris")
     .array()
     .default(sql`'{}'`)
@@ -407,7 +407,7 @@ model RateLimit {
 // @tbdhdev/auth-oidc-provider: records are one JSON document each (see the Drizzle tab).
 model OidcClient {
   clientId                String   @id @map("client_id")
-  clientSecret            String?  @map("client_secret") // null for public clients
+  clientSecretHash        String?  @map("client_secret_hash") // the secret's SHA-256, base64url; null for public clients
   redirectUris            String[] @default([]) @map("redirect_uris")
   tokenEndpointAuthMethod String?  @map("token_endpoint_auth_method")
   clientCredentialsScopes String[] @default([]) @map("client_credentials_scopes") // empty: none
@@ -577,7 +577,7 @@ CREATE TABLE rate_limit (
 -- @tbdhdev/auth-oidc-provider: records are one JSON document each (see the Drizzle tab).
 CREATE TABLE oidc_client (
   client_id text PRIMARY KEY,
-  client_secret text, -- null for public clients
+  client_secret_hash text, -- the secret's SHA-256, base64url; null for public clients
   redirect_uris text[] NOT NULL DEFAULT '{}',
   token_endpoint_auth_method text,
   client_credentials_scopes text[] NOT NULL DEFAULT '{}', -- empty: none
@@ -654,7 +654,7 @@ export const providerStore: ProviderStore = {
     // The provider tells an unset field from a value: hand it undefined, not null or [].
     return {
       clientId: client.clientId,
-      clientSecret: client.clientSecret ?? undefined,
+      clientSecretHash: client.clientSecretHash ?? undefined,
       redirectUris: client.redirectUris,
       tokenEndpointAuthMethod: client.tokenEndpointAuthMethod ?? undefined,
       clientCredentialsScopes: client.clientCredentialsScopes.length ? client.clientCredentialsScopes : undefined,
@@ -748,7 +748,7 @@ export const providerStore: ProviderStore = {
     // The provider tells an unset field from a value: hand it undefined, not null or [].
     return {
       clientId: client.clientId,
-      clientSecret: client.clientSecret ?? undefined,
+      clientSecretHash: client.clientSecretHash ?? undefined,
       redirectUris: client.redirectUris,
       tokenEndpointAuthMethod: (client.tokenEndpointAuthMethod as ClientAuthMethod | null) ?? undefined,
       clientCredentialsScopes: client.clientCredentialsScopes.length ? client.clientCredentialsScopes : undefined,

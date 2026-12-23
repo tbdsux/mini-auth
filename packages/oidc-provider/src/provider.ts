@@ -10,6 +10,11 @@ export interface Client {
   clientId: string;
   /** Omit for public clients (SPAs, mobile apps), which authenticate with PKCE alone. */
   clientSecret?: string;
+  /**
+   * Instead of `clientSecret`: its SHA-256, unpadded base64url, so a leaked store does not leak usable secrets.
+   * The secret must be long and random (32 bytes, say), as SHA-256 is fast to guess against.
+   */
+  clientSecretHash?: string;
   /** Exact-match allow list; no wildcards or prefix matching. */
   redirectUris: string[];
   /** Defaults to `client_secret_basic` with a secret, `none` without. */
@@ -757,10 +762,7 @@ export class OidcProvider {
 
     const client = clientId ? await this.options.store.getClient(clientId) : undefined;
     const expected = client && authMethodOf(client);
-    const valid =
-      client &&
-      method === expected &&
-      (method === "none" || (!!client.clientSecret && (await safeEqual(secret!, client.clientSecret))));
+    const valid = client && method === expected && (method === "none" || (await secretMatches(secret!, client)));
 
     if (!valid) {
       const headers: Record<string, string> = header ? { "www-authenticate": 'Basic realm="token"' } : {};
@@ -903,7 +905,9 @@ function parseScope(value: string | null): string[] {
 }
 
 function authMethodOf(client: Client): ClientAuthMethod {
-  return client.tokenEndpointAuthMethod ?? (client.clientSecret ? "client_secret_basic" : "none");
+  const { tokenEndpointAuthMethod, clientSecret, clientSecretHash } = client;
+
+  return tokenEndpointAuthMethod ?? (clientSecret || clientSecretHash ? "client_secret_basic" : "none");
 }
 
 /** 8 characters from USER_CODE_ALPHABET, uniformly: bytes from 240 (12 × 20) up are drawn again. */
@@ -932,11 +936,11 @@ function hash(token: string): Promise<string> {
   return sha256(token).then(base64UrlEncode);
 }
 
-/** Compares digests so the time taken does not reveal how much of a secret matched. */
-async function safeEqual(a: string, b: string): Promise<boolean> {
-  const [x, y] = await Promise.all([sha256(a), sha256(b)]);
+/** Compares digests so the time taken does not reveal how much of a secret matched. An empty secret never matches. */
+async function secretMatches(secret: string, { clientSecret, clientSecretHash }: Client): Promise<boolean> {
+  const expected = clientSecretHash ?? (await hash(clientSecret ?? ""));
 
-  return timingSafeEqual(x, y);
+  return secret !== "" && timingSafeEqual(await hash(secret), expected);
 }
 
 function seconds(): number {
