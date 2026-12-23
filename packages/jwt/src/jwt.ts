@@ -237,8 +237,10 @@ function importKey(key: JwtKey, algorithm: KeyAlgorithm, usage: "sign" | "verify
 
   // Only key material: a JWK's alg, use or key_ops may not match how Web Crypto names the algorithm.
   const { kty, crv, n, e, x, y, k, d, p, q, dp, dq, qi } = key;
+  // A private JWK verifies with its public half: Web Crypto refuses the private members for "verify".
+  const secret = usage === "sign" ? { d, p, q, dp, dq, qi } : {};
 
-  return crypto.subtle.importKey("jwk", { kty, crv, n, e, x, y, k, d, p, q, dp, dq, qi }, algorithm, false, [usage]);
+  return crypto.subtle.importKey("jwk", { kty, crv, n, e, x, y, k, ...secret }, algorithm, false, [usage]);
 }
 
 function list(value: unknown): unknown[] {

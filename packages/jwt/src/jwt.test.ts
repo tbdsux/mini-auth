@@ -61,6 +61,19 @@ test("sign then verify round-trips for every algorithm, with JWKs, CryptoKeys an
   assert.equal((await verify(token, { key: pair.publicKey, algorithms: ["EdDSA"] })).sub, "u");
 });
 
+test("a private JWK verifies with its public half", async () => {
+  for (const alg of ["RS256", "ES256", "EdDSA"] as const) {
+    const { privateKey } = await keyPair(alg);
+    const token = await sign({ sub: "u" }, privateKey, { alg });
+
+    assert.equal((await verify(token, { key: privateKey, algorithms: [alg] })).sub, "u", alg);
+    await assert.rejects(
+      verify(token, { key: (await keyPair(alg)).privateKey, algorithms: [alg] }),
+      /signature is invalid/,
+    );
+  }
+});
+
 test("HS256 accepts a string secret", async () => {
   const token = await sign({ sub: "u" }, "secret", { alg: "HS256" });
 

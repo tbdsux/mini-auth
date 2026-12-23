@@ -37,6 +37,8 @@ const claims = await verify(token, {
 });
 ```
 
+`key` is a `CryptoKey`, a JWK (of a private one, only the public half is used), or a string HMAC secret.
+
 Checks the signature and, when present, `exp`, `nbf` and `iat` (which must be numbers, and `iat` not in the future). `issuer` and `audience` are checked only when you set them. Claims you need, such as `exp` or `sub`, are not required by default: check them on the result.
 
 ## Remote JWKS
